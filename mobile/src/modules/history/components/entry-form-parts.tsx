@@ -3,74 +3,15 @@ import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
-import { Chip } from "../../../components/ui/Chip";
 import { SheetFooter } from "../../../components/ui/Sheet";
 import { confirm } from "../../../lib/alert";
-import { categoryColor, layout, palette, radius, space, textVariants } from "../../../theme";
+import { layout, palette, radius, space, textVariants } from "../../../theme";
 import { FormLabel as FieldLabel } from "../../finance/components/FormLabel";
 import { ToggleRow } from "../../finance/components/ToggleRow";
-import type { CategoriesQuery } from "../../../graphql/__generated__/graphql";
 import { TextInput } from "../../../components/ui/TextInput";
 
-type Category = NonNullable<NonNullable<CategoriesQuery["categories"]>[number]>;
-type Subcategory = NonNullable<NonNullable<Category["subcategories"]>[number]>;
-
 export { FieldLabel };
-
-interface CategoryFieldProps {
-  categories: CategoriesQuery["categories"];
-  categoryId: string;
-  subcategoryId: string;
-  onCategoryChange: (categoryId: string) => void;
-  onSubcategoryChange: (subcategoryId: string) => void;
-}
-
-/** Category chips, then the chosen category's subcategories. Tapping the selected chip clears it. */
-export function CategoryField({
-  categories,
-  categoryId,
-  subcategoryId,
-  onCategoryChange,
-  onSubcategoryChange,
-}: CategoryFieldProps) {
-  const list = (categories ?? []).filter((c): c is Category => c !== null);
-  const selected = list.find((c) => c.id === categoryId);
-  const subcategories = (selected?.subcategories ?? []).filter((s): s is Subcategory => s !== null);
-
-  return (
-    <>
-      <FieldLabel>Categoria</FieldLabel>
-      <View style={styles.chips}>
-        {list.map((cat) => (
-          <Chip
-            key={cat.id}
-            label={cat.name ?? ""}
-            selected={categoryId === cat.id}
-            dot={categoryColor(cat.name ?? "").dot}
-            icon={cat.icon}
-            onPress={() => onCategoryChange(categoryId === cat.id ? "" : cat.id ?? "")}
-          />
-        ))}
-      </View>
-
-      {subcategories.length > 0 ? (
-        <>
-          <FieldLabel>{`Subcategoria de ${selected?.name ?? "categoria"}`}</FieldLabel>
-          <View style={styles.chips}>
-            {subcategories.map((sub) => (
-              <Chip
-                key={sub.id}
-                label={sub.name ?? ""}
-                selected={subcategoryId === sub.id}
-                onPress={() => onSubcategoryChange(subcategoryId === sub.id ? "" : sub.id ?? "")}
-              />
-            ))}
-          </View>
-        </>
-      ) : null}
-    </>
-  );
-}
+export { CategoryField } from "../../categories/components/CategoryField";
 
 interface ExtraToggleProps {
   title: string;
@@ -201,12 +142,6 @@ export function EntryFormLayout({ children, error, submit }: EntryFormLayoutProp
 }
 
 const styles = StyleSheet.create({
-  chips: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: space.sm,
-    marginBottom: space.lg,
-  },
   noteField: {
     marginBottom: space.lg,
   },

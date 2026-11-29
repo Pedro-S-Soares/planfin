@@ -127,6 +127,7 @@ export function EditIncomeForm({ entry, onDone }: EditIncomeFormProps) {
       />
 
       <CategoryField
+        type="income"
         categories={categories}
         categoryId={selectedCategoryId ?? ""}
         subcategoryId={watch("subcategoryId") ?? ""}
