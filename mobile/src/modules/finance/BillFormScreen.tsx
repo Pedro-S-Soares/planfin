@@ -20,6 +20,7 @@ import { confirm } from "../../lib/alert";
 import { displayToAPI, formatCents } from "../../lib/currency";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { billFormSchema } from "./bill-form-schema";
+import { CategoryField } from "../categories/components/CategoryField";
 import { AccountPicker } from "./components/AccountPicker";
 import { FormLabel } from "./components/FormLabel";
 import { addMonths, formatMonth, formatShortDate, invoiceDueDate, invoiceMonthFor, monthOf, toNumber } from "./format";
@@ -27,7 +28,7 @@ import { toISODate } from "../../lib/date";
 import { invoiceMonthLabel } from "./invoice-label";
 import { defaultSpendingAccountId, useFinancialAccounts, type FinancialAccount } from "./use-financial-accounts";
 import type { AppStackParamList } from "../../../App";
-import { categoryColor, palette } from "../../theme";
+import { palette } from "../../theme";
 import { Text } from "../../components/ui/Text";
 import { MonthStepper } from "../../components/ui/MonthStepper";
 import { MONEY_QUERIES } from "../../lib/money-queries";
@@ -155,7 +156,6 @@ function BillForm({ params, editing }: BillFormProps) {
   const chosenAccount = watch("accountId");
   const defaultAccount = isIncome ? accounts.find((a) => a.isPrimary)?.id ?? null : defaultSpendingAccountId(accounts);
   const accountId = chosenAccount === undefined ? defaultAccount : chosenAccount;
-  const subcategories = categories.find((c) => c.id === watch("categoryId"))?.subcategories?.filter((s) => s !== null) ?? [];
   // A one-off expense can be planned without a day, in an invoice (card) or month.
   const canBeDateless = !isIncome && !isQuota && !!onceMonth;
   const noDueDay = canBeDateless && !!watch("noDueDay");
@@ -371,43 +371,18 @@ function BillForm({ params, editing }: BillFormProps) {
         </Text>
       )}
 
-      <Controller
-        control={control}
-        name="categoryId"
-        render={({ field: { onChange, value } }) => (
-          <View style={{ marginBottom: 16 }}>
-            <FormLabel>Categoria (opcional)</FormLabel>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>
-              {categories.map((cat) => (
-                <Chip
-                  key={cat.id ?? ""}
-                  label={cat.name ?? ""}
-                  icon={cat.icon}
-                  dot={categoryColor(cat.name ?? "").dot}
-                  selected={value === cat.id}
-                  onPress={() => onChange(value === cat.id ? "" : cat.id)}
-                />
-              ))}
-            </View>
-          </View>
-        )}
+      <CategoryField
+        type={isIncome ? "income" : "expense"}
+        label="Categoria (opcional)"
+        categories={categories}
+        categoryId={watch("categoryId") ?? ""}
+        subcategoryId={watch("subcategoryId") ?? ""}
+        onCategoryChange={(id) => {
+          setValue("categoryId", id);
+          setValue("subcategoryId", "");
+        }}
+        onSubcategoryChange={(id) => setValue("subcategoryId", id)}
       />
-      {subcategories.length > 0 ? (
-        <Controller
-          control={control}
-          name="subcategoryId"
-          render={({ field: { onChange, value } }) => (
-            <View style={{ marginBottom: 16 }}>
-              <FormLabel>{`Subcategoria de ${categories.find((c) => c.id === watch("categoryId"))?.name ?? "categoria"}`}</FormLabel>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>
-                {subcategories.map((sub) => (
-                  <Chip key={sub.id ?? ""} label={sub.name ?? ""} selected={value === sub.id} onPress={() => onChange(value === sub.id ? "" : sub.id)} />
-                ))}
-              </View>
-            </View>
-          )}
-        />
-      ) : null}
 
       {errors.root ? <Text style={{ color: palette.danger, textAlign: "center", marginBottom: 12 }}>{errors.root.message}</Text> : null}
       <Button label={editing ? "Salvar" : "Adicionar"} onPress={handleSubmit(onSubmit)} isLoading={creating || updating} />

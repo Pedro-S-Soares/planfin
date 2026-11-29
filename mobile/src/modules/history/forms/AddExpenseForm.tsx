@@ -134,6 +134,7 @@ export function AddExpenseForm({ params, onDone }: AddExpenseFormProps) {
       />
 
       <CategoryField
+        type="expense"
         categories={categories}
         categoryId={selectedCategoryId ?? ""}
         subcategoryId={watch("subcategoryId") ?? ""}
