@@ -269,7 +269,7 @@ defmodule PlanfinBackend.Finance.Bills do
   # month: pending while there is money left and its purchase days last.
   defp occurrence(%RecurringBill{kind: "quota"} = bill, month, payments, today) do
     payment = Map.get(payments, {bill.id, month})
-    %{spent: spent, remaining: remaining, ends_on: ends_on} = Quotas.status(bill, month)
+    %{spent: spent, remaining: remaining, ends_on: ends_on} = quota = Quotas.status(bill, month)
 
     status =
       cond do
@@ -289,7 +289,9 @@ defmodule PlanfinBackend.Finance.Bills do
       amount: if(status == "pending", do: remaining, else: spent),
       expense_id: nil,
       note: payment && payment.note,
-      quota_spent: spent
+      quota_spent: spent,
+      quota_closed: quota.closed,
+      quota_left_over: quota.left_over
     }
   end
 
@@ -317,7 +319,9 @@ defmodule PlanfinBackend.Finance.Bills do
       amount: if(expense, do: expense.amount, else: bill.amount),
       expense_id: expense && expense.id,
       note: payment && is_nil(expense) && payment.note,
-      quota_spent: nil
+      quota_spent: nil,
+      quota_closed: false,
+      quota_left_over: nil
     }
   end
 

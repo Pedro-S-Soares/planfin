@@ -29,7 +29,9 @@ export function QuotaField({ date, value, onChange, ownAmount = 0 }: QuotaFieldP
   const { currency } = useCurrency();
   const { cards } = useFinancialAccounts();
   const { data } = useQuotasForQuery({ variables: { date }, fetchPolicy: "cache-and-network", skip: !date });
-  const quotas = (data?.quotasFor ?? []).filter((q) => q?.quotaId) as NonNullable<
+  // A quota closed for this invoice takes no new purchases: it stays listed only when this
+  // purchase already uses it (editing), so the choice can be seen and undone.
+  const quotas = (data?.quotasFor ?? []).filter((q) => q?.quotaId && (!q.closed || q.quotaId === value)) as NonNullable<
     NonNullable<typeof data>["quotasFor"]
   >[number][];
 
@@ -48,13 +50,18 @@ export function QuotaField({ date, value, onChange, ownAmount = 0 }: QuotaFieldP
         {quotas.map((q) => (
           <Chip
             key={q?.quotaId}
-            label={`${q?.name} · resta ${formatMoney(leftOf(q), currency.symbol)}`}
+            label={q?.closed ? `${q?.name} · fechada` : `${q?.name} · resta ${formatMoney(leftOf(q), currency.symbol)}`}
             selected={value === q?.quotaId}
             onPress={() => onChange(value === q?.quotaId ? null : q?.quotaId ?? null)}
           />
         ))}
       </View>
-      {chosen ? (
+      {chosen?.closed ? (
+        <AppText variant="caption" style={styles.note}>
+          A cota {chosen.name} foi fechada nesta fatura no que estava gasto. O que passar disso conta como gasto normal
+          e sai do limite do dia; para abater da cota de novo, reabra a cota.
+        </AppText>
+      ) : chosen ? (
         <AppText variant="caption" style={styles.note}>
           Abate da cota {chosen.name} ({chosenCard ? `fatura de ${invoiceMonthLabel(chosen.month, chosenCard)}` : formatMonth(chosen.month ?? "")}) e não mexe no limite diário. O que passar
           da cota sai do limite do dia.

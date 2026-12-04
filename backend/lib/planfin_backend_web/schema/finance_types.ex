@@ -56,6 +56,11 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     field :remaining, :string
     @desc "Spent beyond the quota (came out of the daily budget)"
     field :excess, :string
+    @desc "Closed by the user for this invoice/month: it counts only for what was spent"
+    field :closed, :boolean
+    @desc "Closed quota: what closing it stopped reserving (planned − spent when closed)"
+    field :left_over, :string
+    field :closed_at, :string
     @desc "First and last purchase day of the quota's month"
     field :starts_on, :string
     field :ends_on, :string
@@ -123,6 +128,10 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     field :amount, :string
     @desc "Quota bills: what the month's expenses of its subcategory add up to"
     field :quota_spent, :string
+    @desc "Quota bills: closed for this invoice/month (no longer reserved)"
+    field :quota_closed, :boolean
+    @desc "Quota bills closed this month: what closing it freed"
+    field :quota_left_over, :string
     field :expense_id, :id
   end
 
@@ -333,6 +342,9 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     field :planned, :string
     field :spent, :string
     field :remaining, :string
+    @desc "Closed for this invoice: counted at what was spent; left_over is free money"
+    field :closed, :boolean
+    field :left_over, :string
   end
 
   @desc "This month: today until the eve of next month's salary"
@@ -388,7 +400,14 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
       resolve(&Finance.cycle_plan/3)
     end
 
-    @desc "Quotas a purchase dated `date` can use (with what is left in its invoice/month)"
+    @desc "A quota in the invoice (card) or month of `date`: planned, spent, left, closed"
+    field :quota_status, :quota_status do
+      arg(:quota_id, non_null(:id))
+      arg(:date, non_null(:string))
+      resolve(&Finance.quota_status/3)
+    end
+
+    @desc "Quotas of the invoice/month of a purchase dated `date` (with what is left; closed ones flagged)"
     field :quotas_for, list_of(:quota_status) do
       arg(:date, non_null(:string))
       resolve(&Finance.quotas_for/3)
@@ -601,6 +620,21 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
       arg(:month, non_null(:string))
       arg(:note, :string)
       resolve(&Finance.skip_bill/3)
+    end
+
+    @desc "Close a quota for one invoice (card) or month: it counts for what was spent and the rest stops being reserved"
+    field :close_quota, :quota_status do
+      arg(:quota_id, non_null(:id))
+      @desc "YYYY-MM: the invoice month (card) or calendar month"
+      arg(:month, non_null(:string))
+      resolve(&Finance.close_quota/3)
+    end
+
+    @desc "Reopen a quota closed for one invoice/month: it is reserved at its full value again"
+    field :reopen_quota, :quota_status do
+      arg(:quota_id, non_null(:id))
+      arg(:month, non_null(:string))
+      resolve(&Finance.reopen_quota/3)
     end
 
     @desc "Bring back a skipped month"

@@ -150,7 +150,12 @@ export function InvoiceScreen() {
         />
       </Block>
 
-      <InvoiceQuotas quotas={invoice.quotas ?? []} />
+      <InvoiceQuotas
+        quotas={invoice.quotas ?? []}
+        month={invoice.month ?? params.month}
+        periodLabel={`fatura de ${invoiceMonthLabel(invoice.month, card)}`}
+        canClose={invoice.status === "open"}
+      />
 
       <SectionHeader title={isFiltered ? `Lançamentos (${entries.length} de ${allEntries.length})` : `Lançamentos (${entries.length})`} trailing={entries.length > 0 ? addButton : null} />
       {allEntries.length > 0 ? (

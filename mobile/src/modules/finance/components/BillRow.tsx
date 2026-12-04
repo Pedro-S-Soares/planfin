@@ -6,6 +6,7 @@ import { palette, radius } from "../../../theme";
 import { Text } from "../../../components/ui/Text";
 import { Button } from "../../../components/ui/Button";
 import { invoiceMonthLabel, type InvoiceCard } from "../invoice-label";
+import { closedQuotaText } from "./QuotaClosure";
 
 export type BillOccurrence = NonNullable<NonNullable<BillOccurrencesQuery["billOccurrences"]>[number]>;
 
@@ -19,10 +20,22 @@ type BillRowProps = {
   onSkip: () => void;
   onUnskip: () => void;
   onAddPurchase: () => void;
+  /** Quotas: close it for this invoice/month, or reopen it. */
+  onToggleQuotaClosure: () => void;
 };
 
 /** One fixed bill: its day, whether this month is settled and what comes next. */
-export function BillRow({ occurrence: o, card, onEdit, onPay, onUndo, onSkip, onUnskip, onAddPurchase }: BillRowProps) {
+export function BillRow({
+  occurrence: o,
+  card,
+  onEdit,
+  onPay,
+  onUndo,
+  onSkip,
+  onUnskip,
+  onAddPurchase,
+  onToggleQuotaClosure,
+}: BillRowProps) {
   const { currency } = useCurrency();
   const isCard = o.bill?.account?.kind === "credit_card";
   const isPaid = o.status === "paid";
@@ -32,6 +45,7 @@ export function BillRow({ occurrence: o, card, onEdit, onPay, onUndo, onSkip, on
   const isQuota = o.bill?.kind === "quota";
   const quota = toNumber(o.bill?.amount);
   const spent = toNumber(o.quotaSpent);
+  const isQuotaClosed = isQuota && !!o.quotaClosed;
   const isIncome = o.bill?.direction === "income";
   // A planned expense without a day: it waits for the real purchase (never charged by itself).
   const isDateless = !!o.bill?.noDueDay;
@@ -51,8 +65,9 @@ export function BillRow({ occurrence: o, card, onEdit, onPay, onUndo, onSkip, on
 
   const isLastMonth = !!o.bill?.lastMonth && o.bill.lastMonth === o.month;
   const next = o.bill?.onceMonth ? "" : isLastMonth ? " · última" : ` · próxima ${formatShortDate(o.nextDueDate)}`;
-  const quotaText =
-    spent > quota
+  const quotaText = isQuotaClosed
+    ? `${closedQuotaText(toNumber(o.quotaLeftOver), currency.symbol)} · gasto ${formatMoney(spent, currency.symbol)}`
+    : spent > quota
       ? `Gasto ${formatMoney(spent, currency.symbol)} de ${formatMoney(quota, currency.symbol)} · passou ${formatMoney(spent - quota, currency.symbol)}, saiu do limite diário`
       : `Gasto ${formatMoney(spent, currency.symbol)} de ${formatMoney(quota, currency.symbol)} · ${isPaid ? (isCard ? "fatura fechada" : "mês encerrado") : `resta ${formatMoney(quota - spent, currency.symbol)}`}`;
   const datelessText = isPaid
@@ -84,7 +99,9 @@ export function BillRow({ occurrence: o, card, onEdit, onPay, onUndo, onSkip, on
           ? `Entra sozinha na fatura em ${formatShortDate(o.dueDate)}`
           : `A pagar até ${formatShortDate(o.dueDate)}`;
 
-  const statusColor = isQuota
+  const statusColor = isQuotaClosed
+    ? palette.income
+    : isQuota
     ? spent > quota
       ? palette.danger
       : palette.muted
@@ -114,6 +131,12 @@ export function BillRow({ occurrence: o, card, onEdit, onPay, onUndo, onSkip, on
   const isPrimaryAction = (isQuota && !isSkipped) || (!isPaid && !isSkipped && (!isCard || isDateless));
   const canSkip = !isPaid && !isSkipped && !isBeforeStart && !(isQuota && spent > 0);
   const onAction = isSkipped ? onUnskip : isQuota ? onAddPurchase : isPaid ? onUndo : onPay;
+  // A running quota with money left can be closed for this invoice; a closed one reopened.
+  const closureLabel = isQuotaClosed
+    ? "Reabrir cota"
+    : isQuota && !!o.bill?.perInvoice && o.status === "pending" && spent > 0
+      ? "Fechar cota"
+      : null;
 
   return (
     <View style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: palette.rule }}>
@@ -131,6 +154,13 @@ export function BillRow({ occurrence: o, card, onEdit, onPay, onUndo, onSkip, on
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 8, gap: 10 }}>
         <Text style={{ flex: 1, fontSize: 12, fontWeight: "600", color: statusColor }}>{statusText}</Text>
+        {closureLabel ? (
+          <TouchableOpacity onPress={onToggleQuotaClosure} activeOpacity={0.75} hitSlop={8}>
+            <Text style={{ fontSize: 12, fontWeight: "700", color: isQuotaClosed ? palette.muted : palette.accent }}>
+              {closureLabel}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
         {canSkip ? (
           <TouchableOpacity onPress={onSkip} activeOpacity={0.75} hitSlop={8}>
             <Text style={{ fontSize: 12, fontWeight: "700", color: palette.muted }}>Pular mês</Text>

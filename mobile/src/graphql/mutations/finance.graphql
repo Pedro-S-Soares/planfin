@@ -266,3 +266,25 @@ mutation SetPartnerIncome($month: String!, $amount: String, $today: String) {
     received
   }
 }
+
+mutation CloseQuota($quotaId: ID!, $month: String!) {
+  closeQuota(quotaId: $quotaId, month: $month) {
+    quotaId
+    month
+    closed
+    spent
+    remaining
+    leftOver
+  }
+}
+
+mutation ReopenQuota($quotaId: ID!, $month: String!) {
+  reopenQuota(quotaId: $quotaId, month: $month) {
+    quotaId
+    month
+    closed
+    spent
+    remaining
+    leftOver
+  }
+}

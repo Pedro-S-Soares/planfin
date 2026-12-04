@@ -23,6 +23,8 @@ import { MonthStepper } from "../../components/ui/MonthStepper";
 import { EntrySheet } from "../history/components/EntrySheet";
 import { CLOSED_SHEET, createEntryStateWith, type EntrySheetState } from "../history/entry-sheet";
 import { MONEY_QUERIES } from "../../lib/money-queries";
+import { useQuotaClosure } from "./components/QuotaClosure";
+import { invoiceMonthLabel } from "./invoice-label";
 
 type Navigation = NativeStackNavigationProp<AppStackParamList>;
 type Occurrence = NonNullable<NonNullable<ReturnType<typeof useBillOccurrencesQuery>["data"]>["billOccurrences"]>[number];
@@ -63,6 +65,7 @@ export function BillsScreen() {
   const navigation = useNavigation<Navigation>();
   const { params } = useRoute<RouteProp<AppStackParamList, "Bills">>();
   const [sheet, setSheet] = useState<EntrySheetState>(CLOSED_SHEET);
+  const quotaClosure = useQuotaClosure();
   const { currency } = useCurrency();
   const [month, setMonth] = useState(params?.month || monthOf(new Date()));
   const [accountFilter, setAccountFilter] = useState<string | null>(null);
@@ -183,10 +186,25 @@ export function BillsScreen() {
                       accountId: bill.account?.id ?? undefined,
                       categoryId: bill.subcategory?.categoryId ?? undefined,
                       subcategoryId: bill.subcategory?.id ?? undefined,
-                      quotaId: bill.kind === "quota" ? billId : undefined,
+                      // A closed quota takes no new purchases: the entry starts without it.
+                      quotaId: bill.kind === "quota" && !o.quotaClosed ? billId : undefined,
                     }),
                   )
                 }
+                onToggleQuotaClosure={() => {
+                  const quotaMonth = o.month ?? month;
+                  const card = cards.find((c) => c.id === bill.account?.id);
+                  quotaClosure.ask({
+                    quotaId: billId,
+                    name: bill.name ?? "",
+                    month: quotaMonth,
+                    periodLabel: isCard ? `fatura de ${invoiceMonthLabel(quotaMonth, card)}` : formatMonth(quotaMonth),
+                    planned: toNumber(bill.amount),
+                    spent: toNumber(o.quotaSpent),
+                    isClosed: !!o.quotaClosed,
+                    leftOver: toNumber(o.quotaLeftOver),
+                  });
+                }}
                 onSkip={() => navigation.navigate("SkipBill", { billId, month, name: bill.name ?? "", isCard })}
                 onUnskip={() => unskipBill({ variables: { billId, month } })}
                 onUndo={() =>
@@ -234,6 +252,7 @@ export function BillsScreen() {
         você marca como pagas.
       </Text>
       <Button label="+ Novo item" onPress={() => navigation.navigate("BillForm", {})} />
+      {quotaClosure.sheet}
       <EntrySheet
         state={sheet}
         onClose={() => setSheet(CLOSED_SHEET)}
