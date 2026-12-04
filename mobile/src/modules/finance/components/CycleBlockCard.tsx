@@ -102,7 +102,7 @@ export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchas
       ) : null}
       {previousPending.length > 0 ? (
         <View style={{ marginTop: -4, marginBottom: 8 }}>
-          <PlanSection sign="−" title="Pendentes do ciclo anterior (já na sobra)" items={previousPending} />
+          <PlanSection sign="info" title="já descontados da sobra: Pendentes do ciclo anterior" items={previousPending} />
         </View>
       ) : null}
       <PlanSection sign="+" title={block.status === "next" ? "Salário" : "Salário a receber"} items={lines(block.salaries)} emptyText="—" />
