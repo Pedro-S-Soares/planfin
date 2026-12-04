@@ -45,7 +45,7 @@ query Invoice($cardId: ID!, $month: String!, $today: String) {
     paid
     remaining
     status
-    quotas { quotaId name planned spent remaining excess startsOn endsOn }
+    quotas { quotaId name month planned spent remaining excess closed leftOver startsOn endsOn }
     entries {
       id
       amount
@@ -153,6 +153,8 @@ query BillOccurrences($month: String!, $today: String) {
     note
     amount
     quotaSpent
+    quotaClosed
+    quotaLeftOver
     expenseId
     bill {
       id
@@ -308,7 +310,7 @@ fragment CycleBlockFields on CycleBlock {
   otherCards { label date amount }
   fixedBills { label date amount }
   oneOffBills { label date amount }
-  quotas { quotaId label date amount planned spent remaining }
+  quotas { quotaId label date amount planned spent remaining closed leftOver }
   quotaLeftovers { label date amount }
   carry { label date amount }
   result
@@ -336,5 +338,23 @@ query QuotasFor($date: String!) {
     planned
     spent
     remaining
+    closed
+  }
+}
+
+query QuotaStatus($quotaId: ID!, $date: String!) {
+  quotaStatus(quotaId: $quotaId, date: $date) {
+    quotaId
+    name
+    accountId
+    month
+    planned
+    spent
+    remaining
+    excess
+    closed
+    leftOver
+    startsOn
+    endsOn
   }
 }

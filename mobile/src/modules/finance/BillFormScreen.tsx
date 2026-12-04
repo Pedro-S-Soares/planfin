@@ -23,6 +23,7 @@ import { billFormSchema } from "./bill-form-schema";
 import { CategoryField } from "../categories/components/CategoryField";
 import { AccountPicker } from "./components/AccountPicker";
 import { FormLabel } from "./components/FormLabel";
+import { QuotaInvoiceStatus } from "./components/QuotaInvoiceStatus";
 import { addMonths, formatMonth, formatShortDate, invoiceDueDate, invoiceMonthFor, monthOf, toNumber } from "./format";
 import { toISODate } from "../../lib/date";
 import { invoiceMonthLabel } from "./invoice-label";
@@ -197,6 +198,12 @@ function BillForm({ params, editing }: BillFormProps) {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: palette.sheet }} contentContainerStyle={{ padding: 18, paddingBottom: 32 }}>
+      {editing?.id && editing.kind === "quota" && editing.perInvoice ? (
+        <QuotaInvoiceStatus
+          quotaId={editing.id}
+          card={accounts.find((a) => a.id === editing.account?.id && a.kind === "credit_card")}
+        />
+      ) : null}
       <Controller
         control={control}
         name="direction"

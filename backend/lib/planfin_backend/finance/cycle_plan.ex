@@ -15,7 +15,7 @@ defmodule PlanfinBackend.Finance.CyclePlan do
       + vale alimentação (aberta): o saldo de hoje
       − fatura do cartão até agora
       − fixas do cartão que ainda entram nela (aberta)
-      − o que resta das cotas desta fatura (aberta)
+      − o que resta das cotas desta fatura (aberta; uma cota fechada não reserva mais nada)
       − faturas dos outros cartões que vencem até lá
       − fixas e avulsos no boleto até lá
       = aberta: quanto ainda dá para gastar até o fechamento
@@ -28,7 +28,7 @@ defmodule PlanfinBackend.Finance.CyclePlan do
         salário + salário do parceiro + entradas previstas
       + créditos do vale que caem durante a fatura atual (e o saldo, se ela fechou)
       − fixas do cartão lançadas no ciclo
-      − cotas da fatura, pelo valor cheio
+      − cotas da fatura, pelo valor cheio (fechada: pelo que foi gasto)
       − parcelas que caem na fatura
       − faturas dos outros cartões que vencem na janela
       − fixas e avulsos no boleto da janela
@@ -564,7 +564,9 @@ defmodule PlanfinBackend.Finance.CyclePlan do
   # ---- Spending quotas of the cycle card ----
 
   # The cycle card's quotas of the invoice `month`: at their full value
-  # (`:planned`) or what is left of them (`:remaining`).
+  # (`:planned`) or what is left of them (`:remaining`). A quota closed for
+  # that invoice counts only for what was spent when it was closed: nothing is
+  # left of it and the rest (`left_over`) is free money of this block.
   defp quota_items(ctx, month, mode) do
     ctx
     |> cycle_card_quotas(month)
@@ -572,11 +574,13 @@ defmodule PlanfinBackend.Finance.CyclePlan do
       %{
         label: status.quota.name,
         date: status.ends_on,
-        amount: if(mode == :planned, do: status.planned, else: status.remaining),
+        amount: if(mode == :planned, do: status.counted, else: status.remaining),
         quota_id: status.quota.id,
         planned: status.planned,
         spent: status.spent,
-        remaining: status.remaining
+        remaining: status.remaining,
+        closed: status.closed,
+        left_over: status.left_over
       }
     end)
   end
@@ -594,7 +598,9 @@ defmodule PlanfinBackend.Finance.CyclePlan do
 
   # Once the invoice closed, what its quotas did not use is money of the next
   # cycle. It is already inside the carry (the closed invoice has only the real
-  # purchases); listed apart so it shows where it came from.
+  # purchases); listed apart so it shows where it came from. A quota closed by
+  # the user has nothing left here: what it freed was free money of the open
+  # invoice already (spent or not, it is in the carry like any other money).
   defp quota_leftovers(ctx, %{status: "closed", invoice_month: month}) do
     ctx
     |> cycle_card_quotas(month)

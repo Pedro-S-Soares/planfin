@@ -755,7 +755,9 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
             amount: Decimal.to_string(q.amount),
             planned: Decimal.to_string(q.planned),
             spent: Decimal.to_string(q.spent),
-            remaining: Decimal.to_string(q.remaining)
+            remaining: Decimal.to_string(q.remaining),
+            closed: q.closed,
+            left_over: Decimal.to_string(q.left_over)
           }
         end),
       quota_leftovers: items.(Map.get(b, :quota_leftovers, [])),
@@ -888,7 +890,9 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
       amount: Decimal.to_string(occ.amount),
       expense_id: occ.expense_id,
       note: occ.note,
-      quota_spent: occ.quota_spent && Decimal.to_string(occ.quota_spent)
+      quota_spent: occ.quota_spent && Decimal.to_string(occ.quota_spent),
+      quota_closed: occ.quota_closed,
+      quota_left_over: occ.quota_left_over && Decimal.to_string(occ.quota_left_over)
     }
   end
 
@@ -936,6 +940,51 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
 
   def quotas_for(_parent, _args, context), do: access_error(context)
 
+  def quota_status(_parent, %{quota_id: id, date: date}, %{context: %{current_group: group}}) do
+    with {:ok, date} <- parse_date(date),
+         %{} = quota <- Enum.find(Quotas.list(group.id), &(&1.id == id)) do
+      # A one-off quota is shown in its own invoice/month; a recurring one in
+      # the invoice/month of `date`. Nothing when it has no occurrence there.
+      month =
+        if quota.once_month,
+          do: {quota.once_month.year, quota.once_month.month},
+          else: Quotas.month_for(quota, date)
+
+      if Bills.exists_in?(quota, month),
+        do: {:ok, quota |> Quotas.status(month) |> format_quota_status()},
+        else: {:ok, nil}
+    else
+      nil -> {:error, "Quota not found"}
+      error -> error
+    end
+  end
+
+  def quota_status(_parent, _args, context), do: access_error(context)
+
+  def close_quota(_parent, args, %{context: %{current_group: group, current_user: user}}) do
+    with {:ok, month} <- parse_month(args.month) do
+      case Quotas.close(group.id, user.id, args.quota_id, month) do
+        {:ok, quota} -> {:ok, quota |> Quotas.status(month) |> format_quota_status()}
+        {:error, :quota_not_found} -> {:error, "Quota not found"}
+        {:error, :not_in_month} -> {:error, "This quota has no occurrence in this month"}
+        {:error, :already_closed} -> {:error, "This quota is already closed for this month"}
+      end
+    end
+  end
+
+  def close_quota(_parent, _args, context), do: access_error(context)
+
+  def reopen_quota(_parent, args, %{context: %{current_group: group}}) do
+    with {:ok, month} <- parse_month(args.month) do
+      case Quotas.reopen(group.id, args.quota_id, month) do
+        {:ok, quota} -> {:ok, quota |> Quotas.status(month) |> format_quota_status()}
+        {:error, :quota_not_found} -> {:error, "Quota not found"}
+      end
+    end
+  end
+
+  def reopen_quota(_parent, _args, context), do: access_error(context)
+
   defp format_quota_status(s) do
     %{
       quota_id: s.quota.id,
@@ -947,6 +996,9 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
       spent: Decimal.to_string(s.spent),
       remaining: Decimal.to_string(s.remaining),
       excess: Decimal.to_string(s.excess),
+      closed: s.closed,
+      left_over: Decimal.to_string(s.left_over),
+      closed_at: s.closed_at && DateTime.to_iso8601(s.closed_at),
       starts_on: Date.to_iso8601(s.starts_on),
       ends_on: Date.to_iso8601(s.ends_on)
     }

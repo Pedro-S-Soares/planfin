@@ -121,4 +121,66 @@ defmodule PlanfinBackendWeb.Schema.PlannedTypesTest do
     assert %{"data" => %{"updateRecurringBill" => %{"noDueDay" => false, "dueDay" => 20}}} =
              gql(conn, update, %{id: bill["id"]})
   end
+
+  test "closeQuota frees what is left for that invoice only; reopenQuota undoes it",
+       %{conn: conn, card: card, quota: quota} do
+    gql(
+      conn,
+      """
+      mutation($accountId: ID, $quotaId: ID) {
+        createExpense(amount: "40.00", date: "2026-10-15", accountId: $accountId, quotaId: $quotaId) { id }
+      }
+      """,
+      %{accountId: card.id, quotaId: quota.id}
+    )
+
+    close = """
+    mutation($quotaId: ID!) {
+      closeQuota(quotaId: $quotaId, month: "2026-11") { closed spent remaining leftOver closedAt }
+    }
+    """
+
+    assert %{"data" => %{"closeQuota" => closed}} = gql(conn, close, %{quotaId: quota.id})
+    assert closed["closed"]
+    assert closed["remaining"] == "0"
+    assert Decimal.equal?(Decimal.new(closed["leftOver"]), Decimal.new("110"))
+    assert closed["closedAt"]
+
+    assert %{"errors" => [%{"message" => "This quota is already closed for this month"}]} =
+             gql(conn, close, %{quotaId: quota.id})
+
+    # quotasFor still lists it, flagged, so the entry sheet can hide it
+    assert %{"data" => %{"quotasFor" => [%{"closed" => true}]}} =
+             gql(conn, ~s|query { quotasFor(date: "2026-10-15") { closed } }|, %{})
+
+    # The next invoice of the recurring quota is open
+    status = """
+    query($quotaId: ID!, $date: String!) { quotaStatus(quotaId: $quotaId, date: $date) { month closed remaining } }
+    """
+
+    assert %{"data" => %{"quotaStatus" => %{"month" => "2026-12", "closed" => false} = dec}} =
+             gql(conn, status, %{quotaId: quota.id, date: "2026-11-10"})
+
+    assert Decimal.equal?(Decimal.new(dec["remaining"]), Decimal.new("150"))
+
+    occurrences = """
+    query { billOccurrences(month: "2026-11", today: "2026-10-15") { quotaClosed quotaLeftOver bill { id } } }
+    """
+
+    assert %{"data" => %{"billOccurrences" => occs}} = gql(conn, occurrences, %{})
+
+    assert %{"quotaClosed" => true, "quotaLeftOver" => left} =
+             Enum.find(occs, &(&1["bill"]["id"] == quota.id))
+
+    assert Decimal.equal?(Decimal.new(left), Decimal.new("110"))
+
+    reopen = """
+    mutation($quotaId: ID!) { reopenQuota(quotaId: $quotaId, month: "2026-11") { closed remaining } }
+    """
+
+    assert %{"data" => %{"reopenQuota" => %{"closed" => false, "remaining" => remaining}}} =
+             gql(conn, reopen, %{quotaId: quota.id})
+
+    assert Decimal.equal?(Decimal.new(remaining), Decimal.new("110"))
+  end
 end

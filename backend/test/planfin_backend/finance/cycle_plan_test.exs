@@ -4,7 +4,7 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
   import PlanfinBackend.AccountsFixtures
 
   alias PlanfinBackend.{Expenses, Finance, Periods, Repo}
-  alias PlanfinBackend.Finance.{Bills, CyclePlan, Invoices, MonthPlan, Salary}
+  alias PlanfinBackend.Finance.{Bills, CyclePlan, Invoices, MonthPlan, Quotas, Salary}
   alias PlanfinBackend.Periods.Period
 
   @today ~D[2026-10-27]
@@ -436,6 +436,138 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
       # December's quota is planned whole again
       assert [%{amount: dec}] = without.next.quotas
       assert Decimal.equal?(dec, Decimal.new("150"))
+    end
+
+    test "closing a quota frees what is left of it in the open invoice, only in that invoice" do
+      ctx = setup_pedro()
+      quota = wash_quota(ctx)
+      wash(ctx, quota, "60", ~D[2026-10-26])
+
+      {:ok, open} = CyclePlan.build(ctx.group.id, @today)
+      # 5287 − 60 on the invoice − 90 still reserved
+      assert Decimal.equal?(open.current.result, Decimal.new("5137"))
+
+      {:ok, _} = Quotas.close(ctx.group.id, ctx.user.id, quota.id, {2026, 11})
+      {:ok, closed} = CyclePlan.build(ctx.group.id, @today)
+
+      assert [%{amount: left, spent: spent, closed: true, left_over: freed}] =
+               closed.current.quotas
+
+      assert Decimal.equal?(left, Decimal.new("0"))
+      assert Decimal.equal?(spent, Decimal.new("60"))
+      assert Decimal.equal?(freed, Decimal.new("90"))
+      # "Livre até o fechamento" goes up by the 90 that are no longer reserved
+      assert Decimal.equal?(closed.current.result, Decimal.new("5227"))
+
+      # The next invoice of the recurring quota is reserved whole, as before
+      assert [%{amount: dec, closed: false}] = closed.next.quotas
+      assert Decimal.equal?(dec, Decimal.new("150"))
+      assert Decimal.equal?(closed.next.result, open.next.result)
+    end
+
+    test "a purchase linked after closing counts as normal spending" do
+      ctx = setup_pedro()
+      quota = wash_quota(ctx)
+      wash(ctx, quota, "60", ~D[2026-10-26])
+      {:ok, _} = Quotas.close(ctx.group.id, ctx.user.id, quota.id, {2026, 11})
+      wash(ctx, quota, "40", @today)
+
+      {:ok, plan} = CyclePlan.build(ctx.group.id, @today)
+      assert [%{amount: left, spent: spent, left_over: freed}] = plan.current.quotas
+      assert Decimal.equal?(left, Decimal.new("0"))
+      assert Decimal.equal?(spent, Decimal.new("100"))
+      # The closure still freed 90; the 40 are on the invoice like any purchase
+      assert Decimal.equal?(freed, Decimal.new("90"))
+      assert Decimal.equal?(plan.current.result, Decimal.new("5187"))
+      # and come out of the daily budget of their day
+      assert Decimal.equal?(
+               PlanfinBackend.BudgetDays.get_total_spent_for_day(ctx.group.id, @today),
+               Decimal.new("40")
+             )
+    end
+
+    test "reopening reserves what is left again" do
+      ctx = setup_pedro()
+      quota = wash_quota(ctx)
+      wash(ctx, quota, "60", ~D[2026-10-26])
+      {:ok, _} = Quotas.close(ctx.group.id, ctx.user.id, quota.id, {2026, 11})
+
+      assert {:error, :already_closed} =
+               Quotas.close(ctx.group.id, ctx.user.id, quota.id, {2026, 11})
+
+      {:ok, _} = Quotas.reopen(ctx.group.id, quota.id, {2026, 11})
+      {:ok, plan} = CyclePlan.build(ctx.group.id, @today)
+
+      assert [%{amount: left, closed: false}] = plan.current.quotas
+      assert Decimal.equal?(left, Decimal.new("90"))
+      assert Decimal.equal?(plan.current.result, Decimal.new("5137"))
+    end
+
+    test "closing a one-off quota of the next invoice plans it at what was spent" do
+      ctx = setup_pedro()
+
+      quota =
+        wash_quota(ctx, %{
+          name: "Presentes de Natal",
+          once_month: ~D[2026-12-01],
+          amount: Decimal.new("500")
+        })
+
+      {:ok, before} = CyclePlan.build(ctx.group.id, @today)
+      {:ok, _} = Quotas.close(ctx.group.id, ctx.user.id, quota.id, {2026, 12})
+      {:ok, plan} = CyclePlan.build(ctx.group.id, @today)
+
+      assert [%{amount: amount, closed: true}] = plan.next.quotas
+      assert Decimal.equal?(amount, Decimal.new("0"))
+      assert Decimal.equal?(plan.next.result, Decimal.add(before.next.result, 500))
+      # A quota without an occurrence in the month can't be closed there
+      assert {:error, :not_in_month} =
+               Quotas.close(ctx.group.id, ctx.user.id, quota.id, {2026, 11})
+    end
+
+    test "after the closing the freed money is in the carry once, not again as a leftover" do
+      ctx = setup_pedro()
+      quota = wash_quota(ctx)
+      wash(ctx, quota, "60", ~D[2026-10-26])
+
+      {:ok, open_before} = CyclePlan.build(ctx.group.id, ~D[2026-11-04])
+      {:ok, _} = Quotas.close(ctx.group.id, ctx.user.id, quota.id, {2026, 11})
+      {:ok, open_after} = CyclePlan.build(ctx.group.id, ~D[2026-11-04])
+
+      assert Decimal.equal?(
+               open_after.current.result,
+               Decimal.add(open_before.current.result, 90)
+             )
+
+      {:ok, closed_invoice} = CyclePlan.build(ctx.group.id, ~D[2026-11-08])
+      assert closed_invoice.current.status == "closed"
+      # Nothing is listed as the quota's leftover: it was free money already
+      assert closed_invoice.next.quota_leftovers == []
+      assert Decimal.equal?(closed_invoice.next.carry.amount, closed_invoice.current.result)
+
+      # The same purchases without the closure carry the same money: the 90
+      # come back either as free money or as the quota's leftover, never twice.
+      {:ok, _} = Quotas.reopen(ctx.group.id, quota.id, {2026, 11})
+      {:ok, reopened} = CyclePlan.build(ctx.group.id, ~D[2026-11-08])
+      assert [%{amount: leftover}] = reopened.next.quota_leftovers
+      assert Decimal.equal?(leftover, Decimal.new("90"))
+      assert Decimal.equal?(reopened.next.carry.amount, closed_invoice.next.carry.amount)
+      assert Decimal.equal?(reopened.next.result, closed_invoice.next.result)
+    end
+
+    test "closing raises the money free for the allowance by what it freed" do
+      ctx = setup_pedro()
+      quota = wash_quota(ctx)
+      wash(ctx, quota, "60", ~D[2026-10-26])
+
+      before = PlanfinBackend.Finance.Allowance.build(ctx.group.id, @today)
+      {:ok, _} = Quotas.close(ctx.group.id, ctx.user.id, quota.id, {2026, 11})
+      after_closing = PlanfinBackend.Finance.Allowance.build(ctx.group.id, @today)
+
+      assert Decimal.equal?(
+               Decimal.sub(after_closing.free, before.free),
+               Decimal.new("90")
+             )
     end
   end
 end

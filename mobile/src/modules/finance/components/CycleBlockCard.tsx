@@ -6,6 +6,7 @@ import type { CycleBlockFieldsFragment } from "../../../graphql/__generated__/ho
 import { formatMoney, formatShortDate, toNumber } from "../format";
 import { DailyGoalForm } from "./DailyGoalForm";
 import { PartnerIncomeRow } from "./PartnerIncomeRow";
+import { PlanQuotaSection } from "./PlanQuotaSection";
 import { PlanSection, type PlanLine } from "./PlanSection";
 import { palette, radius } from "../../../theme";
 import { Text } from "../../../components/ui/Text";
@@ -66,22 +67,6 @@ export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchas
   const days = block.days ?? 0;
   const carry = block.carry;
   const quotaLeftovers = lines(block.quotaLeftovers);
-  // Open invoice: what is left of each quota (the purchases are already in the invoice);
-  // next invoice: the full value.
-  const quotas: PlanLine[] = (block.quotas ?? []).flatMap((q) =>
-    q
-      ? [
-          {
-            label:
-              block.status === "open"
-                ? `${q.label} · gasto ${money(q.spent)} de ${money(q.planned)}`
-                : q.label ?? "",
-            date: q.date,
-            amount: q.amount,
-          },
-        ]
-      : [],
-  );
   const carryAmount = toNumber(carry?.amount);
 
   return (
@@ -128,13 +113,7 @@ export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchas
           emptyText="—"
         />
       ) : null}
-      {quotas.length > 0 ? (
-        <PlanSection
-          sign="−"
-          title={block.status === "open" ? "Cotas da fatura (o que resta)" : "Cotas da fatura"}
-          items={quotas}
-        />
-      ) : null}
+      <PlanQuotaSection block={block} />
       {installments.length > 0 ? <PlanSection sign="−" title={`Parcelas no ${cardName}`} items={installments} /> : null}
       {otherCards.length > 0 ? <PlanSection sign="−" title="Outros cartões" items={otherCards} /> : null}
       <PlanSection sign="−" title="Fixas no boleto" items={lines(block.fixedBills)} emptyText="—" />

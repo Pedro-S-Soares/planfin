@@ -91,6 +91,10 @@ export type BillOccurrence = {
   note?: Maybe<Scalars['String']['output']>;
   /** Date of the payment/charge when paid */
   paidOn?: Maybe<Scalars['String']['output']>;
+  /** Quota bills: closed for this invoice/month (no longer reserved) */
+  quotaClosed?: Maybe<Scalars['Boolean']['output']>;
+  /** Quota bills closed this month: what closing it freed */
+  quotaLeftOver?: Maybe<Scalars['String']['output']>;
   /** Quota bills: what the month's expenses of its subcategory add up to */
   quotaSpent?: Maybe<Scalars['String']['output']>;
   /** pending | overdue | paid | skipped | before_start */
@@ -448,8 +452,11 @@ export type PlanItem = {
 export type PlanQuota = {
   __typename?: 'PlanQuota';
   amount?: Maybe<Scalars['String']['output']>;
+  /** Closed for this invoice: counted at what was spent; left_over is free money */
+  closed?: Maybe<Scalars['Boolean']['output']>;
   date?: Maybe<Scalars['String']['output']>;
   label?: Maybe<Scalars['String']['output']>;
+  leftOver?: Maybe<Scalars['String']['output']>;
   planned?: Maybe<Scalars['String']['output']>;
   quotaId?: Maybe<Scalars['ID']['output']>;
   remaining?: Maybe<Scalars['String']['output']>;
@@ -461,9 +468,14 @@ export type QuotaStatus = {
   __typename?: 'QuotaStatus';
   accountId?: Maybe<Scalars['ID']['output']>;
   accountName?: Maybe<Scalars['String']['output']>;
+  /** Closed by the user for this invoice/month: it counts only for what was spent */
+  closed?: Maybe<Scalars['Boolean']['output']>;
+  closedAt?: Maybe<Scalars['String']['output']>;
   endsOn?: Maybe<Scalars['String']['output']>;
   /** Spent beyond the quota (came out of the daily budget) */
   excess?: Maybe<Scalars['String']['output']>;
+  /** Closed quota: what closing it stopped reserving (planned − spent when closed) */
+  leftOver?: Maybe<Scalars['String']['output']>;
   /** YYYY-MM: the invoice month (card) or calendar month */
   month?: Maybe<Scalars['String']['output']>;
   name?: Maybe<Scalars['String']['output']>;
@@ -519,6 +531,8 @@ export type RootMutationType = {
   archiveFinancialAccount?: Maybe<Scalars['Boolean']['output']>;
   /** Move the entries without account dated on/after fromDate to the account. Returns how many moved. */
   assignEntriesToAccount?: Maybe<Scalars['Int']['output']>;
+  /** Close a quota for one invoice (card) or month: it counts for what was spent and the rest stops being reserved */
+  closeQuota?: Maybe<QuotaStatus>;
   createCategory?: Maybe<Category>;
   createExpense?: Maybe<Expense>;
   createFinancialAccount?: Maybe<FinancialAccount>;
@@ -552,6 +566,8 @@ export type RootMutationType = {
   registerUser?: Maybe<AuthPayload>;
   removeMember?: Maybe<Scalars['Boolean']['output']>;
   renameGroup?: Maybe<Group>;
+  /** Reopen a quota closed for one invoice/month: it is reserved at its full value again */
+  reopenQuota?: Maybe<QuotaStatus>;
   resetPassword?: Maybe<Scalars['Boolean']['output']>;
   revokeInvite?: Maybe<Scalars['Boolean']['output']>;
   revokeInviteCode?: Maybe<Scalars['Boolean']['output']>;
@@ -603,6 +619,12 @@ export type RootMutationTypeArchiveFinancialAccountArgs = {
 export type RootMutationTypeAssignEntriesToAccountArgs = {
   accountId: Scalars['ID']['input'];
   fromDate: Scalars['String']['input'];
+};
+
+
+export type RootMutationTypeCloseQuotaArgs = {
+  month: Scalars['String']['input'];
+  quotaId: Scalars['ID']['input'];
 };
 
 
@@ -800,6 +822,12 @@ export type RootMutationTypeRenameGroupArgs = {
 };
 
 
+export type RootMutationTypeReopenQuotaArgs = {
+  month: Scalars['String']['input'];
+  quotaId: Scalars['ID']['input'];
+};
+
+
 export type RootMutationTypeResetPasswordArgs = {
   password: Scalars['String']['input'];
   passwordConfirmation: Scalars['String']['input'];
@@ -985,7 +1013,9 @@ export type RootQueryType = {
   myGroups?: Maybe<Array<Maybe<Group>>>;
   periodSummary?: Maybe<PeriodSummary>;
   periods?: Maybe<Array<Maybe<Period>>>;
-  /** Quotas a purchase dated `date` can use (with what is left in its invoice/month) */
+  /** A quota in the invoice (card) or month of `date`: planned, spent, left, closed */
+  quotaStatus?: Maybe<QuotaStatus>;
+  /** Quotas of the invoice/month of a purchase dated `date` (with what is left; closed ones flagged) */
   quotasFor?: Maybe<Array<Maybe<QuotaStatus>>>;
   recurringBills?: Maybe<Array<Maybe<RecurringBill>>>;
   reserveStatus?: Maybe<ReserveStatus>;
@@ -1099,6 +1129,12 @@ export type RootQueryTypeMonthPlanArgs = {
 
 export type RootQueryTypePeriodSummaryArgs = {
   periodId: Scalars['ID']['input'];
+};
+
+
+export type RootQueryTypeQuotaStatusArgs = {
+  date: Scalars['String']['input'];
+  quotaId: Scalars['ID']['input'];
 };
 
 
@@ -1605,6 +1641,22 @@ export type SetPartnerIncomeMutationVariables = Exact<{
 
 export type SetPartnerIncomeMutation = { __typename?: 'RootMutationType', setPartnerIncome?: { __typename?: 'PartnerIncome', month?: string | null, amount?: string | null, received?: boolean | null } | null };
 
+export type CloseQuotaMutationVariables = Exact<{
+  quotaId: Scalars['ID']['input'];
+  month: Scalars['String']['input'];
+}>;
+
+
+export type CloseQuotaMutation = { __typename?: 'RootMutationType', closeQuota?: { __typename?: 'QuotaStatus', quotaId?: string | null, month?: string | null, closed?: boolean | null, spent?: string | null, remaining?: string | null, leftOver?: string | null } | null };
+
+export type ReopenQuotaMutationVariables = Exact<{
+  quotaId: Scalars['ID']['input'];
+  month: Scalars['String']['input'];
+}>;
+
+
+export type ReopenQuotaMutation = { __typename?: 'RootMutationType', reopenQuota?: { __typename?: 'QuotaStatus', quotaId?: string | null, month?: string | null, closed?: boolean | null, spent?: string | null, remaining?: string | null, leftOver?: string | null } | null };
+
 export type CreateGroupMutationVariables = Exact<{
   name: Scalars['String']['input'];
 }>;
@@ -1737,7 +1789,7 @@ export type InvoiceQueryVariables = Exact<{
 }>;
 
 
-export type InvoiceQuery = { __typename?: 'RootQueryType', invoice?: { __typename?: 'Invoice', cardId?: string | null, month?: string | null, startDate?: string | null, closingDate?: string | null, dueDate?: string | null, total?: string | null, paid?: string | null, remaining?: string | null, status?: string | null, quotas?: Array<{ __typename?: 'QuotaStatus', quotaId?: string | null, name?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null, excess?: string | null, startsOn?: string | null, endsOn?: string | null } | null> | null, entries?: Array<{ __typename?: 'Expense', id?: string | null, amount?: string | null, date?: string | null, note?: string | null, type?: string | null, isExtra?: boolean | null, countsInBudget?: boolean | null, installmentNumber?: number | null, installmentCount?: number | null, source?: string | null, quotaId?: string | null, account?: { __typename?: 'ExpenseAccount', id?: string | null, name?: string | null, kind?: string | null } | null, subcategory?: { __typename?: 'Subcategory', id?: string | null, name?: string | null, category?: { __typename?: 'SubcategoryCategory', id?: string | null, name?: string | null, icon?: string | null } | null } | null, createdBy?: { __typename?: 'User', id?: string | null, email?: string | null } | null } | null> | null } | null };
+export type InvoiceQuery = { __typename?: 'RootQueryType', invoice?: { __typename?: 'Invoice', cardId?: string | null, month?: string | null, startDate?: string | null, closingDate?: string | null, dueDate?: string | null, total?: string | null, paid?: string | null, remaining?: string | null, status?: string | null, quotas?: Array<{ __typename?: 'QuotaStatus', quotaId?: string | null, name?: string | null, month?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null, excess?: string | null, closed?: boolean | null, leftOver?: string | null, startsOn?: string | null, endsOn?: string | null } | null> | null, entries?: Array<{ __typename?: 'Expense', id?: string | null, amount?: string | null, date?: string | null, note?: string | null, type?: string | null, isExtra?: boolean | null, countsInBudget?: boolean | null, installmentNumber?: number | null, installmentCount?: number | null, source?: string | null, quotaId?: string | null, account?: { __typename?: 'ExpenseAccount', id?: string | null, name?: string | null, kind?: string | null } | null, subcategory?: { __typename?: 'Subcategory', id?: string | null, name?: string | null, category?: { __typename?: 'SubcategoryCategory', id?: string | null, name?: string | null, icon?: string | null } | null } | null, createdBy?: { __typename?: 'User', id?: string | null, email?: string | null } | null } | null> | null } | null };
 
 export type AccountMovementsQueryVariables = Exact<{
   accountId: Scalars['ID']['input'];
@@ -1765,7 +1817,7 @@ export type BillOccurrencesQueryVariables = Exact<{
 }>;
 
 
-export type BillOccurrencesQuery = { __typename?: 'RootQueryType', billOccurrences?: Array<{ __typename?: 'BillOccurrence', month?: string | null, dueDate?: string | null, nextDueDate?: string | null, paidOn?: string | null, status?: string | null, note?: string | null, amount?: string | null, quotaSpent?: string | null, expenseId?: string | null, bill?: { __typename?: 'RecurringBill', id?: string | null, kind?: string | null, perInvoice?: boolean | null, noDueDay?: boolean | null, name?: string | null, amount?: string | null, dueDay?: number | null, direction?: string | null, onceMonth?: string | null, lastMonth?: string | null, account?: { __typename?: 'ExpenseAccount', id?: string | null, name?: string | null, kind?: string | null } | null, subcategory?: { __typename?: 'Subcategory', id?: string | null, name?: string | null, categoryId?: string | null } | null } | null } | null> | null };
+export type BillOccurrencesQuery = { __typename?: 'RootQueryType', billOccurrences?: Array<{ __typename?: 'BillOccurrence', month?: string | null, dueDate?: string | null, nextDueDate?: string | null, paidOn?: string | null, status?: string | null, note?: string | null, amount?: string | null, quotaSpent?: string | null, quotaClosed?: boolean | null, quotaLeftOver?: string | null, expenseId?: string | null, bill?: { __typename?: 'RecurringBill', id?: string | null, kind?: string | null, perInvoice?: boolean | null, noDueDay?: boolean | null, name?: string | null, amount?: string | null, dueDay?: number | null, direction?: string | null, onceMonth?: string | null, lastMonth?: string | null, account?: { __typename?: 'ExpenseAccount', id?: string | null, name?: string | null, kind?: string | null } | null, subcategory?: { __typename?: 'Subcategory', id?: string | null, name?: string | null, categoryId?: string | null } | null } | null } | null> | null };
 
 export type FinancialSettingsQueryVariables = Exact<{
   today?: InputMaybe<Scalars['String']['input']>;
@@ -1803,21 +1855,29 @@ export type InstallmentsDueQueryVariables = Exact<{
 
 export type InstallmentsDueQuery = { __typename?: 'RootQueryType', installmentsDue?: Array<{ __typename?: 'Invoice', cardId?: string | null, month?: string | null, dueDate?: string | null, status?: string | null, entries?: Array<{ __typename?: 'Expense', id?: string | null, amount?: string | null, date?: string | null, note?: string | null, installmentNumber?: number | null, installmentCount?: number | null, subcategory?: { __typename?: 'Subcategory', id?: string | null, name?: string | null, category?: { __typename?: 'SubcategoryCategory', id?: string | null, name?: string | null } | null } | null } | null> | null } | null> | null };
 
-export type CycleBlockFieldsFragment = { __typename?: 'CycleBlock', status?: string | null, invoiceMonth?: string | null, purchaseStart?: string | null, lastPurchaseDate?: string | null, dueDate?: string | null, salaryDate?: string | null, windowEnd?: string | null, balance?: string | null, hasPrimary?: boolean | null, result?: string | null, goalStart?: string | null, days?: number | null, salaries?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, partner?: { __typename?: 'PartnerIncome', month?: string | null, label?: string | null, date?: string | null, amount?: string | null, received?: boolean | null } | null, incomes?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, benefits?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, invoice?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null, cardBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, installments?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, otherCards?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, fixedBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, oneOffBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, quotas?: Array<{ __typename?: 'PlanQuota', quotaId?: string | null, label?: string | null, date?: string | null, amount?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null } | null> | null, quotaLeftovers?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, carry?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null };
+export type CycleBlockFieldsFragment = { __typename?: 'CycleBlock', status?: string | null, invoiceMonth?: string | null, purchaseStart?: string | null, lastPurchaseDate?: string | null, dueDate?: string | null, salaryDate?: string | null, windowEnd?: string | null, balance?: string | null, hasPrimary?: boolean | null, result?: string | null, goalStart?: string | null, days?: number | null, salaries?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, partner?: { __typename?: 'PartnerIncome', month?: string | null, label?: string | null, date?: string | null, amount?: string | null, received?: boolean | null } | null, incomes?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, benefits?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, invoice?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null, cardBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, installments?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, otherCards?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, fixedBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, oneOffBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, quotas?: Array<{ __typename?: 'PlanQuota', quotaId?: string | null, label?: string | null, date?: string | null, amount?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null, closed?: boolean | null, leftOver?: string | null } | null> | null, quotaLeftovers?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, carry?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null };
 
 export type CyclePlanQueryVariables = Exact<{
   today?: InputMaybe<Scalars['String']['input']>;
 }>;
 
 
-export type CyclePlanQuery = { __typename?: 'RootQueryType', cyclePlan?: { __typename?: 'CyclePlan', cardId?: string | null, cardName?: string | null, replacedCardName?: string | null, current?: { __typename?: 'CycleBlock', status?: string | null, invoiceMonth?: string | null, purchaseStart?: string | null, lastPurchaseDate?: string | null, dueDate?: string | null, salaryDate?: string | null, windowEnd?: string | null, balance?: string | null, hasPrimary?: boolean | null, result?: string | null, goalStart?: string | null, days?: number | null, salaries?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, partner?: { __typename?: 'PartnerIncome', month?: string | null, label?: string | null, date?: string | null, amount?: string | null, received?: boolean | null } | null, incomes?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, benefits?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, invoice?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null, cardBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, installments?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, otherCards?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, fixedBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, oneOffBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, quotas?: Array<{ __typename?: 'PlanQuota', quotaId?: string | null, label?: string | null, date?: string | null, amount?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null } | null> | null, quotaLeftovers?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, carry?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null } | null, next?: { __typename?: 'CycleBlock', status?: string | null, invoiceMonth?: string | null, purchaseStart?: string | null, lastPurchaseDate?: string | null, dueDate?: string | null, salaryDate?: string | null, windowEnd?: string | null, balance?: string | null, hasPrimary?: boolean | null, result?: string | null, goalStart?: string | null, days?: number | null, salaries?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, partner?: { __typename?: 'PartnerIncome', month?: string | null, label?: string | null, date?: string | null, amount?: string | null, received?: boolean | null } | null, incomes?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, benefits?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, invoice?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null, cardBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, installments?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, otherCards?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, fixedBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, oneOffBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, quotas?: Array<{ __typename?: 'PlanQuota', quotaId?: string | null, label?: string | null, date?: string | null, amount?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null } | null> | null, quotaLeftovers?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, carry?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null } | null } | null };
+export type CyclePlanQuery = { __typename?: 'RootQueryType', cyclePlan?: { __typename?: 'CyclePlan', cardId?: string | null, cardName?: string | null, replacedCardName?: string | null, current?: { __typename?: 'CycleBlock', status?: string | null, invoiceMonth?: string | null, purchaseStart?: string | null, lastPurchaseDate?: string | null, dueDate?: string | null, salaryDate?: string | null, windowEnd?: string | null, balance?: string | null, hasPrimary?: boolean | null, result?: string | null, goalStart?: string | null, days?: number | null, salaries?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, partner?: { __typename?: 'PartnerIncome', month?: string | null, label?: string | null, date?: string | null, amount?: string | null, received?: boolean | null } | null, incomes?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, benefits?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, invoice?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null, cardBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, installments?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, otherCards?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, fixedBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, oneOffBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, quotas?: Array<{ __typename?: 'PlanQuota', quotaId?: string | null, label?: string | null, date?: string | null, amount?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null, closed?: boolean | null, leftOver?: string | null } | null> | null, quotaLeftovers?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, carry?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null } | null, next?: { __typename?: 'CycleBlock', status?: string | null, invoiceMonth?: string | null, purchaseStart?: string | null, lastPurchaseDate?: string | null, dueDate?: string | null, salaryDate?: string | null, windowEnd?: string | null, balance?: string | null, hasPrimary?: boolean | null, result?: string | null, goalStart?: string | null, days?: number | null, salaries?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, partner?: { __typename?: 'PartnerIncome', month?: string | null, label?: string | null, date?: string | null, amount?: string | null, received?: boolean | null } | null, incomes?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, benefits?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, invoice?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null, cardBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, installments?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, otherCards?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, fixedBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, oneOffBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, quotas?: Array<{ __typename?: 'PlanQuota', quotaId?: string | null, label?: string | null, date?: string | null, amount?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null, closed?: boolean | null, leftOver?: string | null } | null> | null, quotaLeftovers?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, carry?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null } | null } | null };
 
 export type QuotasForQueryVariables = Exact<{
   date: Scalars['String']['input'];
 }>;
 
 
-export type QuotasForQuery = { __typename?: 'RootQueryType', quotasFor?: Array<{ __typename?: 'QuotaStatus', quotaId?: string | null, name?: string | null, accountId?: string | null, accountName?: string | null, month?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null } | null> | null };
+export type QuotasForQuery = { __typename?: 'RootQueryType', quotasFor?: Array<{ __typename?: 'QuotaStatus', quotaId?: string | null, name?: string | null, accountId?: string | null, accountName?: string | null, month?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null, closed?: boolean | null } | null> | null };
+
+export type QuotaStatusQueryVariables = Exact<{
+  quotaId: Scalars['ID']['input'];
+  date: Scalars['String']['input'];
+}>;
+
+
+export type QuotaStatusQuery = { __typename?: 'RootQueryType', quotaStatus?: { __typename?: 'QuotaStatus', quotaId?: string | null, name?: string | null, accountId?: string | null, month?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null, excess?: string | null, closed?: boolean | null, leftOver?: string | null, startsOn?: string | null, endsOn?: string | null } | null };
 
 export type MyGroupsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1924,6 +1984,8 @@ export const CycleBlockFieldsFragmentDoc = gql`
     planned
     spent
     remaining
+    closed
+    leftOver
   }
   quotaLeftovers {
     label
@@ -3720,6 +3782,84 @@ export function useSetPartnerIncomeMutation(baseOptions?: Apollo.MutationHookOpt
 export type SetPartnerIncomeMutationHookResult = ReturnType<typeof useSetPartnerIncomeMutation>;
 export type SetPartnerIncomeMutationResult = Apollo.MutationResult<SetPartnerIncomeMutation>;
 export type SetPartnerIncomeMutationOptions = Apollo.BaseMutationOptions<SetPartnerIncomeMutation, SetPartnerIncomeMutationVariables>;
+export const CloseQuotaDocument = gql`
+    mutation CloseQuota($quotaId: ID!, $month: String!) {
+  closeQuota(quotaId: $quotaId, month: $month) {
+    quotaId
+    month
+    closed
+    spent
+    remaining
+    leftOver
+  }
+}
+    `;
+export type CloseQuotaMutationFn = Apollo.MutationFunction<CloseQuotaMutation, CloseQuotaMutationVariables>;
+
+/**
+ * __useCloseQuotaMutation__
+ *
+ * To run a mutation, you first call `useCloseQuotaMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `useCloseQuotaMutation` returns a tuple that includes:
+ * - A mutate function that you can call at any time to execute the mutation
+ * - An object with fields that represent the current status of the mutation's execution
+ *
+ * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
+ *
+ * @example
+ * const [closeQuotaMutation, { data, loading, error }] = useCloseQuotaMutation({
+ *   variables: {
+ *      quotaId: // value for 'quotaId'
+ *      month: // value for 'month'
+ *   },
+ * });
+ */
+export function useCloseQuotaMutation(baseOptions?: Apollo.MutationHookOptions<CloseQuotaMutation, CloseQuotaMutationVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useMutation<CloseQuotaMutation, CloseQuotaMutationVariables>(CloseQuotaDocument, options);
+      }
+export type CloseQuotaMutationHookResult = ReturnType<typeof useCloseQuotaMutation>;
+export type CloseQuotaMutationResult = Apollo.MutationResult<CloseQuotaMutation>;
+export type CloseQuotaMutationOptions = Apollo.BaseMutationOptions<CloseQuotaMutation, CloseQuotaMutationVariables>;
+export const ReopenQuotaDocument = gql`
+    mutation ReopenQuota($quotaId: ID!, $month: String!) {
+  reopenQuota(quotaId: $quotaId, month: $month) {
+    quotaId
+    month
+    closed
+    spent
+    remaining
+    leftOver
+  }
+}
+    `;
+export type ReopenQuotaMutationFn = Apollo.MutationFunction<ReopenQuotaMutation, ReopenQuotaMutationVariables>;
+
+/**
+ * __useReopenQuotaMutation__
+ *
+ * To run a mutation, you first call `useReopenQuotaMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `useReopenQuotaMutation` returns a tuple that includes:
+ * - A mutate function that you can call at any time to execute the mutation
+ * - An object with fields that represent the current status of the mutation's execution
+ *
+ * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
+ *
+ * @example
+ * const [reopenQuotaMutation, { data, loading, error }] = useReopenQuotaMutation({
+ *   variables: {
+ *      quotaId: // value for 'quotaId'
+ *      month: // value for 'month'
+ *   },
+ * });
+ */
+export function useReopenQuotaMutation(baseOptions?: Apollo.MutationHookOptions<ReopenQuotaMutation, ReopenQuotaMutationVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useMutation<ReopenQuotaMutation, ReopenQuotaMutationVariables>(ReopenQuotaDocument, options);
+      }
+export type ReopenQuotaMutationHookResult = ReturnType<typeof useReopenQuotaMutation>;
+export type ReopenQuotaMutationResult = Apollo.MutationResult<ReopenQuotaMutation>;
+export type ReopenQuotaMutationOptions = Apollo.BaseMutationOptions<ReopenQuotaMutation, ReopenQuotaMutationVariables>;
 export const CreateGroupDocument = gql`
     mutation CreateGroup($name: String!) {
   createGroup(name: $name) {
@@ -4496,10 +4636,13 @@ export const InvoiceDocument = gql`
     quotas {
       quotaId
       name
+      month
       planned
       spent
       remaining
       excess
+      closed
+      leftOver
       startsOn
       endsOn
     }
@@ -4760,6 +4903,8 @@ export const BillOccurrencesDocument = gql`
     note
     amount
     quotaSpent
+    quotaClosed
+    quotaLeftOver
     expenseId
     bill {
       id
@@ -5215,6 +5360,7 @@ export const QuotasForDocument = gql`
     planned
     spent
     remaining
+    closed
   }
 }
     `;
@@ -5254,6 +5400,61 @@ export type QuotasForQueryHookResult = ReturnType<typeof useQuotasForQuery>;
 export type QuotasForLazyQueryHookResult = ReturnType<typeof useQuotasForLazyQuery>;
 export type QuotasForSuspenseQueryHookResult = ReturnType<typeof useQuotasForSuspenseQuery>;
 export type QuotasForQueryResult = Apollo.QueryResult<QuotasForQuery, QuotasForQueryVariables>;
+export const QuotaStatusDocument = gql`
+    query QuotaStatus($quotaId: ID!, $date: String!) {
+  quotaStatus(quotaId: $quotaId, date: $date) {
+    quotaId
+    name
+    accountId
+    month
+    planned
+    spent
+    remaining
+    excess
+    closed
+    leftOver
+    startsOn
+    endsOn
+  }
+}
+    `;
+
+/**
+ * __useQuotaStatusQuery__
+ *
+ * To run a query within a React component, call `useQuotaStatusQuery` and pass it any options that fit your needs.
+ * When your component renders, `useQuotaStatusQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useQuotaStatusQuery({
+ *   variables: {
+ *      quotaId: // value for 'quotaId'
+ *      date: // value for 'date'
+ *   },
+ * });
+ */
+export function useQuotaStatusQuery(baseOptions: Apollo.QueryHookOptions<QuotaStatusQuery, QuotaStatusQueryVariables> & ({ variables: QuotaStatusQueryVariables; skip?: boolean; } | { skip: boolean; }) ) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useQuery<QuotaStatusQuery, QuotaStatusQueryVariables>(QuotaStatusDocument, options);
+      }
+export function useQuotaStatusLazyQuery(baseOptions?: Apollo.LazyQueryHookOptions<QuotaStatusQuery, QuotaStatusQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return Apollo.useLazyQuery<QuotaStatusQuery, QuotaStatusQueryVariables>(QuotaStatusDocument, options);
+        }
+// @ts-ignore
+export function useQuotaStatusSuspenseQuery(baseOptions?: Apollo.SuspenseQueryHookOptions<QuotaStatusQuery, QuotaStatusQueryVariables>): Apollo.UseSuspenseQueryResult<QuotaStatusQuery, QuotaStatusQueryVariables>;
+export function useQuotaStatusSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<QuotaStatusQuery, QuotaStatusQueryVariables>): Apollo.UseSuspenseQueryResult<QuotaStatusQuery | undefined, QuotaStatusQueryVariables>;
+export function useQuotaStatusSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<QuotaStatusQuery, QuotaStatusQueryVariables>) {
+          const options = baseOptions === Apollo.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return Apollo.useSuspenseQuery<QuotaStatusQuery, QuotaStatusQueryVariables>(QuotaStatusDocument, options);
+        }
+export type QuotaStatusQueryHookResult = ReturnType<typeof useQuotaStatusQuery>;
+export type QuotaStatusLazyQueryHookResult = ReturnType<typeof useQuotaStatusLazyQuery>;
+export type QuotaStatusSuspenseQueryHookResult = ReturnType<typeof useQuotaStatusSuspenseQuery>;
+export type QuotaStatusQueryResult = Apollo.QueryResult<QuotaStatusQuery, QuotaStatusQueryVariables>;
 export const MyGroupsDocument = gql`
     query MyGroups {
   myGroups {
