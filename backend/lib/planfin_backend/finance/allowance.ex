@@ -18,9 +18,11 @@ defmodule PlanfinBackend.Finance.Allowance do
   balance minus what leaves it before then): money that has not arrived yet,
   or that a bill takes before the salary lands, can't be transferred. When
   positive it is split equally between the allowance accounts and moved there
-  out of the primary account. Distribution is offered in the last 3 days
-  before the next salary (the month closing); a negative plan is shown as the
-  shortfall. Without a card there is no invoice plan and nothing is offered.
+  out of the primary account. Distribution is offered once the invoice closed
+  (or is closed early with `as_closed: true` on its last purchase day, see
+  `CyclePlan.build/3`) and in the last 3 days before the next salary; a
+  negative plan is shown as the shortfall. Without a card there is no invoice
+  plan and nothing is offered.
   """
 
   import Ecto.Query, warn: false
@@ -30,10 +32,10 @@ defmodule PlanfinBackend.Finance.Allowance do
 
   @closing_days 3
 
-  def build(group_id, today) do
+  def build(group_id, today, opts \\ []) do
     primary = Finance.get_primary_account(group_id)
     cycle = cycle_dates(group_id, today)
-    breakdown = plan_breakdown(group_id, today)
+    breakdown = plan_breakdown(group_id, today, opts)
     leftover = breakdown.leftover
     cash = cash_until_salary(group_id, primary, today)
 
@@ -67,7 +69,8 @@ defmodule PlanfinBackend.Finance.Allowance do
       amount: amount,
       can_distribute:
         accounts != [] and primary != nil and Decimal.compare(amount, 0) == :gt and
-          Date.compare(today, distributable_from) != :lt,
+          (breakdown.invoice_status == "closed" or
+             Date.compare(today, distributable_from) != :lt),
       distributed: distributed_between(group_id, cycle_start, cycle_end),
       primary_account_id: primary && primary.id,
       shares:
@@ -81,8 +84,8 @@ defmodule PlanfinBackend.Finance.Allowance do
   Moves the allowance from the primary account to each allowance account in
   equal parts. `amount` defaults to the computed left over and can't exceed it.
   """
-  def distribute(group_id, user_id, today, amount \\ nil) do
-    plan = build(group_id, today)
+  def distribute(group_id, user_id, today, amount \\ nil, opts \\ []) do
+    plan = build(group_id, today, opts)
     amount = amount || plan.amount
 
     cond do
@@ -112,7 +115,7 @@ defmodule PlanfinBackend.Finance.Allowance do
             end
           end)
 
-          build(group_id, today)
+          build(group_id, today, opts)
         end)
     end
   end
@@ -145,8 +148,8 @@ defmodule PlanfinBackend.Finance.Allowance do
   # on that result: the last purchase day while open (what can still be spent
   # until the closing), the eve of the salary after the one that pays the
   # invoice once closed (the left over until then). Zero without a plan.
-  defp plan_breakdown(group_id, today) do
-    case CyclePlan.build(group_id, today) do
+  defp plan_breakdown(group_id, today, opts) do
+    case CyclePlan.build(group_id, today, opts) do
       {:ok, %{current: %{status: "closed"} = current}} ->
         %{
           invoice_status: "closed",

@@ -314,6 +314,9 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     @desc "Next block only: what is left (or missing) after the closed invoice, carried into this cycle"
     field :carry, :plan_item
 
+    @desc "Next block only: bills of the closed invoice's window still to pay (already inside the carry)"
+    field :previous_pending, list_of(:plan_item)
+
     @desc "open: still spendable until the closing; closed: left over; next: free for variable spending"
     field :result, :string
     @desc "First day of the daily goal (null for a closed invoice)"
@@ -351,6 +354,11 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     field :label, :string
     field :date, :string
     field :amount, :string
+    @desc "Bill behind the line (bills still to pay), to register its payment"
+    field :bill_id, :id
+    @desc "YYYY-MM of the bill occurrence"
+    field :month, :string
+    field :is_card, :boolean
   end
 
   @desc "A quota line of the plan: amount counted in the plan, and the quota's numbers"
@@ -417,6 +425,8 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     @desc "Plan around the cycle card invoice: current and next invoice. Null without salary or card."
     field :cycle_plan, :cycle_plan do
       arg(:today, :string)
+      @desc "On the open invoice's last purchase day, plan it as already closed (Encerrar ciclo)"
+      arg(:as_closed, :boolean)
       resolve(&Finance.cycle_plan/3)
     end
 
@@ -440,6 +450,8 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
 
     field :allowance_plan, :allowance_plan do
       arg(:today, :string)
+      @desc "See cycle_plan(as_closed)"
+      arg(:as_closed, :boolean)
       resolve(&Finance.allowance_plan/3)
     end
 
@@ -533,6 +545,8 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     field :distribute_allowance, :allowance_plan do
       arg(:amount, :string)
       arg(:today, :string)
+      @desc "See cycle_plan(as_closed)"
+      arg(:as_closed, :boolean)
       resolve(&Finance.distribute_allowance/3)
     end
 

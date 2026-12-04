@@ -58,7 +58,14 @@ defmodule PlanfinBackend.Finance.CyclePlan do
   @default_partner_name "Salário da esposa"
   @default_partner_day 15
 
-  def build(group_id, %Date{} = today) do
+  @doc """
+  Builds the plan. Option `as_closed: true` closes the open invoice early on
+  its last purchase day ("Encerrar ciclo"): it is planned like a closed one
+  (no daily goal left, the quotas' rest freed, the left over carried into the
+  next invoice). Purchases made later that day still land on that invoice and
+  lower the carry. Any other day the option is ignored.
+  """
+  def build(group_id, %Date{} = today, opts \\ []) do
     settings = Salary.get_settings(group_id)
     accounts = Finance.list_accounts(group_id)
     %{card: card, replaced: replaced} = CycleCard.resolve(accounts, settings)
@@ -76,7 +83,7 @@ defmodule PlanfinBackend.Finance.CyclePlan do
 
         {:ok,
          group_id
-         |> do_build(settings, accounts, card, today)
+         |> do_build(settings, accounts, card, today, Keyword.get(opts, :as_closed, false))
          |> Map.put(:replaced_card, replaced)}
     end
   end
@@ -84,7 +91,7 @@ defmodule PlanfinBackend.Finance.CyclePlan do
   @doc "The card whose cycle drives the plan (see `CycleCard.resolve/2`)."
   def cycle_card(accounts, settings), do: CycleCard.resolve(accounts, settings).card
 
-  defp do_build(group_id, settings, accounts, card, today) do
+  defp do_build(group_id, settings, accounts, card, today, as_closed?) do
     open_month = Invoices.current_month(card, today)
     previous = Calendar.add_months(open_month, -1)
 
@@ -103,13 +110,26 @@ defmodule PlanfinBackend.Finance.CyclePlan do
       today: today
     }
 
-    current =
-      current_block(ctx, first_month, if(first_month == open_month, do: "open", else: "closed"))
+    status =
+      cond do
+        first_month != open_month -> "closed"
+        as_closed? and last_purchase_day?(card, open_month, today) -> "closed"
+        true -> "open"
+      end
+
+    current = current_block(ctx, first_month, status)
 
     next = next_block(ctx, second_month, current)
 
     %{card: card, current: current, next: next}
   end
+
+  @doc "Whether `today` is the last purchase day of the cycle card's open invoice."
+  def last_purchase_day?(card, today),
+    do: last_purchase_day?(card, Invoices.current_month(card, today), today)
+
+  defp last_purchase_day?(card, month, today),
+    do: Date.add(Invoices.closing_date(card, month), -1) == today
 
   defp unpaid?(invoice),
     do: invoice.status not in ["paid", "empty"] and Decimal.compare(invoice.remaining, 0) == :gt
@@ -271,6 +291,9 @@ defmodule PlanfinBackend.Finance.CyclePlan do
         |> sort_by_date()
         |> Enum.map(&planned_item/1),
       carry: carry_item(current),
+      # Part of the carry: the bills of the closed invoice's window still to
+      # pay. Already subtracted there; listed so they can be paid from here.
+      previous_pending: previous_pending(current),
       # Part of the carry: what the quotas of the closed invoice did not use.
       quota_leftovers: quota_leftovers(ctx, current)
     }
@@ -669,7 +692,15 @@ defmodule PlanfinBackend.Finance.CyclePlan do
   # going through the bill lists as before.
   defp quota?(occ), do: occ.bill.kind == "quota" and occ.bill.per_invoice
 
-  defp item(occ), do: %{label: occ.bill.name, date: occ.due_date, amount: occ.amount}
+  defp item(occ),
+    do: %{
+      label: occ.bill.name,
+      date: occ.due_date,
+      amount: occ.amount,
+      bill_id: occ.bill.id,
+      month: occ.month,
+      card?: occ.bill.account.kind == "credit_card"
+    }
 
   # A running quota is planned at its full value, whatever was already spent.
   defp planned_item(%{bill: %{kind: "quota"} = bill} = occ),
@@ -677,7 +708,8 @@ defmodule PlanfinBackend.Finance.CyclePlan do
 
   defp planned_item(occ), do: item(occ)
 
-  defp sort_by_date(occurrences), do: Enum.sort_by(occurrences, & &1.due_date, Date)
+  defp sort_by_date(items),
+    do: Enum.sort_by(items, &Map.get(&1, :due_date, Map.get(&1, :date)), Date)
 
   # What is left after paying the closed invoice is money this cycle starts
   # with (or, when negative, a gap it has to cover). While the current invoice
@@ -690,6 +722,11 @@ defmodule PlanfinBackend.Finance.CyclePlan do
     }
 
   defp carry_item(_current), do: nil
+
+  defp previous_pending(%{status: "closed"} = current),
+    do: sort_by_date(current.fixed_bills ++ current.one_off_bills ++ current.other_cards)
+
+  defp previous_pending(_current), do: []
 
   defp in_range?(date, from, to),
     do: Date.compare(date, from) != :lt and Date.compare(date, to) != :gt

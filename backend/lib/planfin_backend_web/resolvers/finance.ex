@@ -124,7 +124,7 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
 
   def allowance_plan(_parent, args, %{context: %{current_group: group}}) do
     charge_card_bills(group.id, args)
-    {:ok, group.id |> Allowance.build(today(args)) |> format_allowance()}
+    {:ok, group.id |> Allowance.build(today(args), as_closed(args)) |> format_allowance()}
   end
 
   def allowance_plan(_parent, _args, context), do: access_error(context)
@@ -144,7 +144,7 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
       end
 
     with {:ok, amount} <- amount_result do
-      case Allowance.distribute(group.id, user.id, today(args), amount) do
+      case Allowance.distribute(group.id, user.id, today(args), amount, as_closed(args)) do
         {:ok, plan} -> {:ok, format_allowance(plan)}
         {:error, :not_available} -> {:error, "Allowance is not available now"}
         {:error, :invalid_amount} -> {:error, "Amount exceeds what is left over"}
@@ -171,13 +171,15 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
     charge_card_bills(group.id, args)
     PlanfinBackend.Finance.Benefits.credit_due(group.id, today(args))
 
-    case CyclePlan.build(group.id, today(args)) do
+    case CyclePlan.build(group.id, today(args), as_closed(args)) do
       {:ok, plan} -> {:ok, format_cycle_plan(plan)}
       {:error, _} -> {:ok, nil}
     end
   end
 
   def cycle_plan(_parent, _args, context), do: access_error(context)
+
+  defp as_closed(args), do: [as_closed: args[:as_closed] == true]
 
   def set_partner_income(_parent, %{month: month} = args, %{context: %{current_group: group}}) do
     with {:ok, m} <- parse_month(month),
@@ -720,7 +722,14 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
 
   defp format_cycle_block(b) do
     item = fn i ->
-      %{label: i.label, date: Date.to_iso8601(i.date), amount: Decimal.to_string(i.amount)}
+      %{
+        label: i.label,
+        date: Date.to_iso8601(i.date),
+        amount: Decimal.to_string(i.amount),
+        bill_id: Map.get(i, :bill_id),
+        month: i |> Map.get(:month) |> then(&(&1 && Invoices.format_month(&1))),
+        is_card: Map.get(i, :card?)
+      }
     end
 
     items = fn list -> Enum.map(list, item) end
@@ -774,6 +783,7 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
         end),
       quota_leftovers: items.(Map.get(b, :quota_leftovers, [])),
       carry: b |> Map.get(:carry) |> then(&(&1 && item.(&1))),
+      previous_pending: items.(Map.get(b, :previous_pending, [])),
       result: Decimal.to_string(b.result),
       goal_start: date.(b.goal_start),
       days: b.days

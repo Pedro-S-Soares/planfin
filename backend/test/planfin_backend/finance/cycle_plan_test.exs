@@ -4,7 +4,7 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
   import PlanfinBackend.AccountsFixtures
 
   alias PlanfinBackend.{Expenses, Finance, Periods, Repo}
-  alias PlanfinBackend.Finance.{Bills, CyclePlan, Invoices, MonthPlan, Quotas, Salary}
+  alias PlanfinBackend.Finance.{Allowance, Bills, CyclePlan, Invoices, MonthPlan, Quotas, Salary}
   alias PlanfinBackend.Periods.Period
 
   @today ~D[2026-10-27]
@@ -183,6 +183,124 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
     assert Decimal.equal?(carried, plan.current.result)
     {:ok, open_plan} = CyclePlan.build(ctx.group.id, @today)
     assert open_plan.next.carry == nil
+  end
+
+  describe "Encerrar ciclo (as_closed on the last purchase day)" do
+    test "plans the open invoice as closed, like on the closing day" do
+      ctx = setup_pedro()
+      eve = ~D[2026-11-04]
+
+      {:ok, open} = CyclePlan.build(ctx.group.id, eve)
+      assert open.current.status == "open"
+      assert open.next.carry == nil
+      assert open.next.previous_pending == []
+
+      {:ok, plan} = CyclePlan.build(ctx.group.id, eve, as_closed: true)
+      assert plan.current.status == "closed"
+      assert plan.current.invoice_month == {2026, 11}
+      assert plan.current.days == nil
+      assert plan.current.card_bills == []
+
+      # The left over starts the next cycle, whose goal starts on the closing day
+      assert Decimal.equal?(plan.next.carry.amount, plan.current.result)
+      assert plan.next.goal_start == ~D[2026-11-05]
+      assert plan.next.days == 30
+
+      # Same plan as the closing day itself
+      {:ok, closing_day} = CyclePlan.build(ctx.group.id, ~D[2026-11-05])
+      assert Decimal.equal?(plan.current.result, closing_day.current.result)
+      assert Decimal.equal?(plan.next.result, closing_day.next.result)
+    end
+
+    test "lists the bills still to pay of the closed invoice's window, with their bill" do
+      ctx = setup_pedro()
+      {:ok, plan} = CyclePlan.build(ctx.group.id, ~D[2026-11-04], as_closed: true)
+
+      pending = plan.next.previous_pending
+
+      assert Enum.map(pending, & &1.date) ==
+               Enum.sort(Enum.map(pending, & &1.date), Date)
+
+      rents = Enum.filter(pending, &(&1.label == "Aluguel"))
+      assert [%{month: {2026, 11}, card?: false, bill_id: id}, %{month: {2026, 12}}] = rents
+      assert is_binary(id)
+      # The other cards' invoices too (no bill behind them)
+      assert Enum.any?(pending, &(&1.label == "Fatura Nubank"))
+
+      # Everything listed is already inside the carry: the sum matches the
+      # closed block's bills
+      closed = plan.current
+
+      assert Decimal.equal?(
+               sum(pending),
+               sum(closed.fixed_bills ++ closed.one_off_bills ++ closed.other_cards)
+             )
+
+      # Paying one takes it off the list and the carry stays the same
+      rent = Repo.get!(Finance.RecurringBill, id)
+
+      {:ok, _} =
+        Bills.pay(ctx.group.id, ctx.user.id, rent, {2026, 11}, rent.amount, ~D[2026-11-04])
+
+      {:ok, paid} = CyclePlan.build(ctx.group.id, ~D[2026-11-04], as_closed: true)
+      assert length(paid.next.previous_pending) == length(pending) - 1
+      assert Decimal.equal?(paid.next.carry.amount, plan.next.carry.amount)
+    end
+
+    test "is ignored on any other day" do
+      ctx = setup_pedro()
+      {:ok, plan} = CyclePlan.build(ctx.group.id, @today, as_closed: true)
+      assert plan.current.status == "open"
+      assert plan.next.previous_pending == []
+    end
+
+    test "the allowance can be distributed from the closed (or closed early) invoice" do
+      ctx = setup_pedro()
+
+      {:ok, dri} =
+        Finance.create_account(ctx.group.id, %{name: "Dri", kind: "allowance"}, @today)
+
+      eve = ~D[2026-11-04]
+      refute Allowance.build(ctx.group.id, eve).can_distribute
+
+      # Cash until the salary is short (1400 − rent 1500 − Nubank 100): nothing to move yet
+      plan = Allowance.build(ctx.group.id, eve, as_closed: true)
+      {:ok, cycle} = CyclePlan.build(ctx.group.id, eve, as_closed: true)
+      assert plan.invoice_status == "closed"
+      assert Decimal.equal?(plan.free, cycle.current.result)
+      assert Decimal.equal?(plan.cash, Decimal.new("-200"))
+      refute plan.can_distribute
+
+      {:ok, _} =
+        Expenses.create_expense(ctx.group.id, ctx.user.id, %{
+          amount: Decimal.new("1000"),
+          date: eve,
+          type: "income",
+          account_id: ctx.bb.id,
+          counts_in_budget: false
+        })
+
+      plan = Allowance.build(ctx.group.id, eve, as_closed: true)
+      {:ok, cycle} = CyclePlan.build(ctx.group.id, eve, as_closed: true)
+      assert Decimal.equal?(plan.amount, Decimal.new("800"))
+      assert plan.can_distribute
+
+      amount = Decimal.new("100")
+
+      {:ok, after_plan} =
+        Allowance.distribute(ctx.group.id, ctx.user.id, eve, amount, as_closed: true)
+
+      assert Decimal.equal?(after_plan.distributed, amount)
+      assert Decimal.equal?(Finance.account_balance(dri, eve), amount)
+
+      # The money left the account, so the carry went down by the same amount
+      {:ok, after_cycle} = CyclePlan.build(ctx.group.id, eve, as_closed: true)
+
+      assert Decimal.equal?(
+               after_cycle.next.carry.amount,
+               Decimal.sub(cycle.next.carry.amount, amount)
+             )
+    end
   end
 
   test "one-off expenses have their own list, on the card too" do
