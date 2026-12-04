@@ -35,7 +35,8 @@ const KIND_HINT: Record<AccountKind, string> = {
   credit_card: "As compras viram fatura; ela é paga com a conta.",
   allowance: "Conta pessoal de um de vocês. Gastos aqui não entram no orçamento da casa.",
   reserve: "Reserva de emergência ou investimento. Fica fora do orçamento.",
-  benefit: "Vale alimentação ou refeição: saldo próprio que recebe um crédito todo mês. Entra no dinheiro dos gastos variáveis.",
+  benefit:
+    "Vale alimentação ou refeição: saldo próprio que recebe um crédito todo mês. Funciona como uma cota à parte: compras pagas com ele não entram na meta diária nem no plano, e o que sobra fica nele.",
 };
 
 export function AccountFormScreen() {

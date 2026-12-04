@@ -20,7 +20,6 @@ defmodule PlanfinBackend.Finance.MonthPlan do
   **Next month** — the salary cycle opened by next month's salary:
 
         salário
-      + saldo do vale alimentação
       − despesas fixas recorrentes (conta e cartão)
       − parcelas que caem na fatura paga nesse ciclo
       = resto para gastos variáveis
@@ -105,12 +104,9 @@ defmodule PlanfinBackend.Finance.MonthPlan do
         leftover: leftover
       })
 
-    benefits =
-      accounts
-      |> Enum.filter(&(&1.kind == "benefit"))
-      |> Enum.map(fn a ->
-        %{label: a.name, date: today, amount: Finance.account_balance(a, today)}
-      end)
+    # The meal voucher is a spending bucket apart (see `Finance.Benefits`): it
+    # is not money of the plan.
+    benefits = []
 
     skipped_next = Bills.skipped_ids(group_id, next_month)
 
@@ -135,7 +131,6 @@ defmodule PlanfinBackend.Finance.MonthPlan do
 
     remaining =
       next_salary_amount
-      |> Decimal.add(sum(benefits))
       |> Decimal.sub(sum(fixed))
       |> Decimal.sub(sum(installments))
 

@@ -106,10 +106,11 @@ defmodule PlanfinBackend.Finance.MonthPlanTest do
     n = plan.next
     assert n.start_date == ~D[2026-11-13]
     assert n.end_date == ~D[2026-12-10]
-    assert Decimal.equal?(sum(n.benefits), Decimal.new("818.57"))
+    # The meal voucher is apart from the plan
+    assert n.benefits == []
     assert Decimal.equal?(sum(n.fixed_bills), Decimal.new("7826.18"))
-    # 10607 + 818.57 − 7826.18
-    assert Decimal.equal?(n.remaining, Decimal.new("3599.39"))
+    # 10607 − 7826.18
+    assert Decimal.equal?(n.remaining, Decimal.new("2780.82"))
   end
 
   test "an expected income before the invoice due date counts in the resto" do

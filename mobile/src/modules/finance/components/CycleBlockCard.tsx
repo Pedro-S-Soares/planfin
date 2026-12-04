@@ -8,6 +8,7 @@ import { DailyGoalForm } from "./DailyGoalForm";
 import { PartnerIncomeRow } from "./PartnerIncomeRow";
 import { PlanQuotaSection } from "./PlanQuotaSection";
 import { PlanSection, type PlanLine } from "./PlanSection";
+import { VoucherLines } from "./VoucherLines";
 import { palette, radius } from "../../../theme";
 import { Text } from "../../../components/ui/Text";
 
@@ -60,7 +61,6 @@ export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchas
   const isClosed = block.status === "closed";
   const salaryMonth = (block.salaryDate ?? today).slice(0, 7);
   const incomes = lines(block.incomes);
-  const benefits = lines(block.benefits);
   const installments = lines(block.installments);
   const otherCards = lines(block.otherCards);
   const oneOffBills = lines(block.oneOffBills);
@@ -100,7 +100,6 @@ export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchas
       <PlanSection sign="+" title={block.status === "next" ? "Salário" : "Salário a receber"} items={lines(block.salaries)} emptyText="—" />
       <PartnerIncomeRow month={salaryMonth} partner={block.partner} />
       <PlanSection sign="+" title="Entradas previstas" items={incomes} emptyText="—" />
-      {benefits.length > 0 ? <PlanSection sign="+" title="Vale alimentação" items={benefits} /> : null}
 
       {block.invoice ? (
         <PlanSection sign="−" title={`Fatura ${cardName}${isClosed ? "" : " até agora"}`} items={[block.invoice]} hideCount />
@@ -132,6 +131,11 @@ export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchas
               : `${money(result / Math.max(days, 1))} por dia nos ${days} ${days === 1 ? "dia" : "dias"} de compra até o fechamento.`}
         </Text>
       </View>
+      {(block.vouchers ?? []).length > 0 ? (
+        <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: palette.rule }}>
+          <VoucherLines vouchers={block.vouchers} />
+        </View>
+      ) : null}
       {footer}
 
       {!isClosed && block.goalStart && block.lastPurchaseDate && days > 0 ? (
