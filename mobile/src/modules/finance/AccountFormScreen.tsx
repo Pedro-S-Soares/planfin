@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Controller, useForm } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
@@ -9,8 +10,10 @@ import { FieldInput } from "../../components/ui/FieldInput";
 import { useGroup } from "../../context/GroupContext";
 import {
   useCreateFinancialAccountMutation,
+  useFinancialSettingsQuery,
   useGroupMembersQuery,
   useUpdateFinancialAccountMutation,
+  useUpdateFinancialSettingsMutation,
 } from "../../graphql/__generated__/hooks";
 import { displayToAPI, formatCents, parseCents } from "../../lib/currency";
 import { toISODate } from "../../lib/date";
@@ -98,10 +101,34 @@ function AccountForm({ params, editing }: AccountFormProps) {
   });
   const kind = watch("kind");
 
+  // A new card comes in as "outro cartão": the plan stays on its card unless the owner switches here.
+  const { cards } = useFinancialAccounts();
+  const { data: settingsData } = useFinancialSettingsQuery({ variables: { today: toISODate(new Date()) }, skip: !!editing });
+  const planCardId = settingsData?.financialSettings?.effectiveCycleCardId;
+  const planCardName = cards.find((c) => c.id === planCardId)?.name;
+  const [usePlanCard, setUsePlanCard] = useState(false);
+  const isNewOtherCard = !editing && kind === "credit_card" && !!planCardName;
+
   const refetchQueries = ["FinancialAccounts", "Invoices"];
   const onError = (error: Error) => setError("root", { message: error.message });
   const onCompleted = () => navigation.goBack();
-  const [createAccount, { loading: creating }] = useCreateFinancialAccountMutation({ refetchQueries, onError, onCompleted });
+  const [switchPlanCard, { loading: switching }] = useUpdateFinancialSettingsMutation({
+    refetchQueries: ["FinancialSettings", "CyclePlan", "FinancePanel"],
+    onError,
+    onCompleted,
+  });
+  const [createAccount, { loading: creating }] = useCreateFinancialAccountMutation({
+    refetchQueries,
+    onError,
+    onCompleted: (data) => {
+      const newId = data.createFinancialAccount?.id;
+      if (isNewOtherCard && usePlanCard && newId) {
+        switchPlanCard({ variables: { cycleCardId: newId, today: toISODate(new Date()) } });
+        return;
+      }
+      navigation.goBack();
+    },
+  });
   const [updateAccount, { loading: updating }] = useUpdateFinancialAccountMutation({ refetchQueries, onError, onCompleted });
 
   const onSubmit = (values: AccountFormValues) => {
@@ -189,6 +216,22 @@ function AccountForm({ params, editing }: AccountFormProps) {
         </View>
       ) : null}
 
+      {isNewOtherCard ? (
+        <View style={{ marginBottom: 8 }}>
+          <Text style={{ fontSize: 12, color: palette.muted, lineHeight: 17, marginBottom: 8 }}>
+            {usePlanCard
+              ? `O planejamento passa a seguir a fatura deste cartão, no lugar do ${planCardName}.`
+              : `Este cartão entra como outro cartão: o planejamento continua sobre o ${planCardName}.`}
+          </Text>
+          <ToggleRow
+            title="Usar no planejamento"
+            description="O ciclo do plano passa a seguir a fatura deste cartão"
+            value={usePlanCard}
+            onChange={setUsePlanCard}
+          />
+        </View>
+      ) : null}
+
       {kind === "benefit" ? (
         <>
           <FormLabel>Crédito por mês</FormLabel>
@@ -263,7 +306,7 @@ function AccountForm({ params, editing }: AccountFormProps) {
         <Text style={{ color: palette.danger, fontSize: 13, textAlign: "center", marginBottom: 12 }}>{errors.root.message}</Text>
       ) : null}
 
-      <Button label={editing ? "Salvar" : "Adicionar"} onPress={handleSubmit(onSubmit)} isLoading={creating || updating} />
+      <Button label={editing ? "Salvar" : "Adicionar"} onPress={handleSubmit(onSubmit)} isLoading={creating || updating || switching} />
     </ScrollView>
   );
 }

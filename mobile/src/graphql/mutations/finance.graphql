@@ -200,6 +200,8 @@ mutation UpdateFinancialSettings($salaryAmount: String, $salaryBusinessDay: Int,
     salaryBusinessDay
     salaryAccountId
     cycleCardId
+    effectiveCycleCardId
+    replacedCycleCardName
     reserveGoal
   }
 }

@@ -42,6 +42,10 @@ defmodule PlanfinBackend.Finance.Salary do
       |> get_settings()
       |> Settings.changeset(Map.put(attrs, :group_id, group_id))
       |> Repo.insert_or_update()
+      |> case do
+        {:ok, %Settings{cycle_card_id: nil}} -> {:ok, Finance.CycleCard.ensure(group_id)}
+        result -> result
+      end
     end
   end
 

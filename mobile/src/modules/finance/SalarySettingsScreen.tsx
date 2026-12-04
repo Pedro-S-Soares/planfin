@@ -24,15 +24,18 @@ type SalaryFormProps = {
   initialAmount: string | null | undefined;
   initialDay: number;
   initialAccountId: string | null | undefined;
+  /** Card the plan is built on today (the backend's choice: stored, else the oldest active card). */
   initialCycleCardId: string | null | undefined;
+  /** The stored plan card was archived: its name, so the owner confirms the stand-in. */
+  replacedCycleCardName: string | null | undefined;
 };
 
-function SalaryForm({ initialAmount, initialDay, initialAccountId, initialCycleCardId }: SalaryFormProps) {
+function SalaryForm({ initialAmount, initialDay, initialAccountId, initialCycleCardId, replacedCycleCardName }: SalaryFormProps) {
   const navigation = useNavigation();
   const { accounts, primary, cards } = useFinancialAccounts();
-  const [cycleCardId, setCycleCardId] = useState<string | null | undefined>(initialCycleCardId ?? undefined);
-  // Without a choice the plan follows the first card, as the backend does.
-  const effectiveCycleCard = cycleCardId === undefined ? cards[0]?.id ?? null : cycleCardId;
+  // Never inferred from the list order (alphabetical): the backend says which card the plan uses.
+  const [effectiveCycleCard, setCycleCardId] = useState<string | null>(initialCycleCardId ?? null);
+  const standInName = cards.find((c) => c.id === initialCycleCardId)?.name;
   const [amount, setAmount] = useState(formatCents(Math.round(toNumber(initialAmount) * 100)));
   const [day, setDay] = useState(String(initialDay));
   const [accountId, setAccountId] = useState<string | null | undefined>(initialAccountId ?? undefined);
@@ -72,13 +75,24 @@ function SalaryForm({ initialAmount, initialDay, initialAccountId, initialCycleC
         hint="Sábado conta como dia útil; domingos e feriados nacionais não."
       />
       <AccountPicker label="Cai na conta" accounts={accounts} value={effectiveAccount} onChange={setAccountId} kinds={["checking"]} />
+      {replacedCycleCardName && standInName ? (
+        <Block padding={12} style={{ marginBottom: 12, backgroundColor: palette.warningSoft }}>
+          <Text style={{ fontSize: 13, color: palette.ink, lineHeight: 18 }}>
+            O cartão do planejamento ({replacedCycleCardName}) foi arquivado. O plano agora usa o {standInName}: confirme
+            abaixo ou escolha outro e salve.
+          </Text>
+        </Block>
+      ) : null}
       <AccountPicker
-        label="Cartão principal (define o ciclo do planejamento)"
+        label="Cartão do planejamento"
         accounts={accounts}
         value={effectiveCycleCard}
         onChange={setCycleCardId}
         kinds={["credit_card"]}
       />
+      <Text style={{ fontSize: 12, color: palette.muted, marginTop: -8, marginBottom: 16, lineHeight: 17 }}>
+        O ciclo do plano segue a fatura deste cartão. Cartões novos entram como outro cartão e não mudam o plano.
+      </Text>
       {error ? <Text style={{ color: palette.danger, textAlign: "center", marginBottom: 12 }}>{error}</Text> : null}
       <Button label="Salvar salário" onPress={handleSave} isLoading={loading} />
     </>
@@ -118,11 +132,12 @@ export function SalarySettingsScreen() {
         <ActivityIndicator color={palette.accent} />
       ) : (
         <SalaryForm
-          key={settings?.salaryAmount ?? "new"}
+          key={`${settings?.salaryAmount ?? "new"}-${settings?.effectiveCycleCardId ?? ""}`}
           initialAmount={settings?.salaryAmount}
           initialDay={settings?.salaryBusinessDay ?? 10}
           initialAccountId={settings?.salaryAccountId}
-          initialCycleCardId={settings?.cycleCardId}
+          initialCycleCardId={settings?.effectiveCycleCardId}
+          replacedCycleCardName={settings?.replacedCycleCardName}
         />
       )}
       {salaries.length > 0 ? (

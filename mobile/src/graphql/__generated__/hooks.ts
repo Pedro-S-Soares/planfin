@@ -54,7 +54,7 @@ export type AllowancePlan = {
   opensOn?: Maybe<Scalars['String']['output']>;
   /** Result of the invoice plan (current invoice), before the daily goal */
   planResult?: Maybe<Scalars['String']['output']>;
-  /** Last day of the plan's money window (eve of the salary after the one that pays the invoice) */
+  /** Open invoice: last purchase day (eve of the closing); closed: eve of the salary after the one that pays it */
   planUntil?: Maybe<Scalars['String']['output']>;
   shares?: Maybe<Array<Maybe<AllowanceShare>>>;
   /** Part of the free money kept because the next salary can't cover what is on it */
@@ -180,6 +180,8 @@ export type CyclePlan = {
   cardName?: Maybe<Scalars['String']['output']>;
   current?: Maybe<CycleBlock>;
   next?: Maybe<CycleBlock>;
+  /** The plan's card was archived: its name (the plan now uses card_name until confirmed) */
+  replacedCardName?: Maybe<Scalars['String']['output']>;
 };
 
 /** Budget proposal for a salary cycle */
@@ -277,8 +279,12 @@ export type FinancialAccount = {
 
 export type FinancialSettings = {
   __typename?: 'FinancialSettings';
-  /** Card whose invoice cycle drives the plan (null: the first card) */
+  /** Card chosen to drive the plan (stored; may point at an archived card) */
   cycleCardId?: Maybe<Scalars['ID']['output']>;
+  /** Card the plan is actually built on: the chosen one, else the oldest active card */
+  effectiveCycleCardId?: Maybe<Scalars['ID']['output']>;
+  /** Name of the chosen card when it was archived and another one stands in (needs confirmation) */
+  replacedCycleCardName?: Maybe<Scalars['String']['output']>;
   reserveGoal?: Maybe<Scalars['String']['output']>;
   salaryAccountId?: Maybe<Scalars['ID']['output']>;
   salaryAmount?: Maybe<Scalars['String']['output']>;
@@ -1521,7 +1527,7 @@ export type UpdateFinancialSettingsMutationVariables = Exact<{
 }>;
 
 
-export type UpdateFinancialSettingsMutation = { __typename?: 'RootMutationType', updateFinancialSettings?: { __typename?: 'FinancialSettings', salaryAmount?: string | null, salaryBusinessDay?: number | null, salaryAccountId?: string | null, cycleCardId?: string | null, reserveGoal?: string | null } | null };
+export type UpdateFinancialSettingsMutation = { __typename?: 'RootMutationType', updateFinancialSettings?: { __typename?: 'FinancialSettings', salaryAmount?: string | null, salaryBusinessDay?: number | null, salaryAccountId?: string | null, cycleCardId?: string | null, effectiveCycleCardId?: string | null, replacedCycleCardName?: string | null, reserveGoal?: string | null } | null };
 
 export type SetSalaryDateMutationVariables = Exact<{
   month: Scalars['String']['input'];
@@ -1766,7 +1772,7 @@ export type FinancialSettingsQueryVariables = Exact<{
 }>;
 
 
-export type FinancialSettingsQuery = { __typename?: 'RootQueryType', financialSettings?: { __typename?: 'FinancialSettings', salaryAmount?: string | null, salaryBusinessDay?: number | null, salaryAccountId?: string | null, cycleCardId?: string | null, reserveGoal?: string | null, upcomingSalaryDates?: Array<{ __typename?: 'SalaryDate', month?: string | null, date?: string | null, isManual?: boolean | null, amount?: string | null, paid?: boolean | null, paidAmount?: string | null, paidOn?: string | null } | null> | null } | null };
+export type FinancialSettingsQuery = { __typename?: 'RootQueryType', financialSettings?: { __typename?: 'FinancialSettings', salaryAmount?: string | null, salaryBusinessDay?: number | null, salaryAccountId?: string | null, cycleCardId?: string | null, effectiveCycleCardId?: string | null, replacedCycleCardName?: string | null, reserveGoal?: string | null, upcomingSalaryDates?: Array<{ __typename?: 'SalaryDate', month?: string | null, date?: string | null, isManual?: boolean | null, amount?: string | null, paid?: boolean | null, paidAmount?: string | null, paidOn?: string | null } | null> | null } | null };
 
 export type AllowancePlanQueryVariables = Exact<{
   today?: InputMaybe<Scalars['String']['input']>;
@@ -1804,7 +1810,7 @@ export type CyclePlanQueryVariables = Exact<{
 }>;
 
 
-export type CyclePlanQuery = { __typename?: 'RootQueryType', cyclePlan?: { __typename?: 'CyclePlan', cardId?: string | null, cardName?: string | null, current?: { __typename?: 'CycleBlock', status?: string | null, invoiceMonth?: string | null, purchaseStart?: string | null, lastPurchaseDate?: string | null, dueDate?: string | null, salaryDate?: string | null, windowEnd?: string | null, balance?: string | null, hasPrimary?: boolean | null, result?: string | null, goalStart?: string | null, days?: number | null, salaries?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, partner?: { __typename?: 'PartnerIncome', month?: string | null, label?: string | null, date?: string | null, amount?: string | null, received?: boolean | null } | null, incomes?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, benefits?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, invoice?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null, cardBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, installments?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, otherCards?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, fixedBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, oneOffBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, quotas?: Array<{ __typename?: 'PlanQuota', quotaId?: string | null, label?: string | null, date?: string | null, amount?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null } | null> | null, quotaLeftovers?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, carry?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null } | null, next?: { __typename?: 'CycleBlock', status?: string | null, invoiceMonth?: string | null, purchaseStart?: string | null, lastPurchaseDate?: string | null, dueDate?: string | null, salaryDate?: string | null, windowEnd?: string | null, balance?: string | null, hasPrimary?: boolean | null, result?: string | null, goalStart?: string | null, days?: number | null, salaries?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, partner?: { __typename?: 'PartnerIncome', month?: string | null, label?: string | null, date?: string | null, amount?: string | null, received?: boolean | null } | null, incomes?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, benefits?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, invoice?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null, cardBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, installments?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, otherCards?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, fixedBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, oneOffBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, quotas?: Array<{ __typename?: 'PlanQuota', quotaId?: string | null, label?: string | null, date?: string | null, amount?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null } | null> | null, quotaLeftovers?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, carry?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null } | null } | null };
+export type CyclePlanQuery = { __typename?: 'RootQueryType', cyclePlan?: { __typename?: 'CyclePlan', cardId?: string | null, cardName?: string | null, replacedCardName?: string | null, current?: { __typename?: 'CycleBlock', status?: string | null, invoiceMonth?: string | null, purchaseStart?: string | null, lastPurchaseDate?: string | null, dueDate?: string | null, salaryDate?: string | null, windowEnd?: string | null, balance?: string | null, hasPrimary?: boolean | null, result?: string | null, goalStart?: string | null, days?: number | null, salaries?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, partner?: { __typename?: 'PartnerIncome', month?: string | null, label?: string | null, date?: string | null, amount?: string | null, received?: boolean | null } | null, incomes?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, benefits?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, invoice?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null, cardBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, installments?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, otherCards?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, fixedBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, oneOffBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, quotas?: Array<{ __typename?: 'PlanQuota', quotaId?: string | null, label?: string | null, date?: string | null, amount?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null } | null> | null, quotaLeftovers?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, carry?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null } | null, next?: { __typename?: 'CycleBlock', status?: string | null, invoiceMonth?: string | null, purchaseStart?: string | null, lastPurchaseDate?: string | null, dueDate?: string | null, salaryDate?: string | null, windowEnd?: string | null, balance?: string | null, hasPrimary?: boolean | null, result?: string | null, goalStart?: string | null, days?: number | null, salaries?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, partner?: { __typename?: 'PartnerIncome', month?: string | null, label?: string | null, date?: string | null, amount?: string | null, received?: boolean | null } | null, incomes?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, benefits?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, invoice?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null, cardBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, installments?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, otherCards?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, fixedBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, oneOffBills?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, quotas?: Array<{ __typename?: 'PlanQuota', quotaId?: string | null, label?: string | null, date?: string | null, amount?: string | null, planned?: string | null, spent?: string | null, remaining?: string | null } | null> | null, quotaLeftovers?: Array<{ __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null> | null, carry?: { __typename?: 'PlanItem', label?: string | null, date?: string | null, amount?: string | null } | null } | null } | null };
 
 export type QuotasForQueryVariables = Exact<{
   date: Scalars['String']['input'];
@@ -3356,6 +3362,8 @@ export const UpdateFinancialSettingsDocument = gql`
     salaryBusinessDay
     salaryAccountId
     cycleCardId
+    effectiveCycleCardId
+    replacedCycleCardName
     reserveGoal
   }
 }
@@ -4822,6 +4830,8 @@ export const FinancialSettingsDocument = gql`
     salaryBusinessDay
     salaryAccountId
     cycleCardId
+    effectiveCycleCardId
+    replacedCycleCardName
     reserveGoal
     upcomingSalaryDates {
       month
@@ -5148,6 +5158,7 @@ export const CyclePlanDocument = gql`
   cyclePlan(today: $today) {
     cardId
     cardName
+    replacedCardName
     current {
       ...CycleBlockFields
     }

@@ -53,8 +53,16 @@ defmodule PlanfinBackend.Finance do
     %Account{}
     |> Account.changeset(attrs)
     |> Repo.insert()
+    |> tap(&keep_cycle_card/1)
     |> preload_owner()
   end
+
+  # The group's first card becomes the plan's card right away; later cards come
+  # in as "outro cartão" and never take its place (see `Finance.CycleCard`).
+  defp keep_cycle_card({:ok, %Account{kind: "credit_card", group_id: group_id}}),
+    do: PlanfinBackend.Finance.CycleCard.ensure(group_id)
+
+  defp keep_cycle_card(_result), do: :ok
 
   defp maybe_make_primary(%{kind: "checking"} = attrs, group_id) do
     if get_primary_account(group_id), do: attrs, else: Map.put(attrs, :is_primary, true)

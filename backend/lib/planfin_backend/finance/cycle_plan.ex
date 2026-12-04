@@ -44,6 +44,7 @@ defmodule PlanfinBackend.Finance.CyclePlan do
     Benefits,
     Bills,
     Calendar,
+    CycleCard,
     Invoices,
     Quotas,
     RecurringBill,
@@ -56,20 +57,28 @@ defmodule PlanfinBackend.Finance.CyclePlan do
   def build(group_id, %Date{} = today) do
     settings = Salary.get_settings(group_id)
     accounts = Finance.list_accounts(group_id)
-    card = cycle_card(accounts, settings)
+    %{card: card, replaced: replaced} = CycleCard.resolve(accounts, settings)
 
     cond do
-      not Salary.configured?(settings) -> {:error, :salary_not_configured}
-      is_nil(card) -> {:error, :no_card}
-      true -> {:ok, do_build(group_id, settings, accounts, card, today)}
+      not Salary.configured?(settings) ->
+        {:error, :salary_not_configured}
+
+      is_nil(card) ->
+        {:error, :no_card}
+
+      true ->
+        settings =
+          if is_nil(settings.cycle_card_id), do: CycleCard.ensure(group_id), else: settings
+
+        {:ok,
+         group_id
+         |> do_build(settings, accounts, card, today)
+         |> Map.put(:replaced_card, replaced)}
     end
   end
 
-  @doc "The card whose cycle drives the plan: the chosen one, else the first card."
-  def cycle_card(accounts, settings) do
-    cards = Enum.filter(accounts, &(&1.kind == "credit_card"))
-    Enum.find(cards, &(&1.id == settings.cycle_card_id)) || List.first(cards)
-  end
+  @doc "The card whose cycle drives the plan (see `CycleCard.resolve/2`)."
+  def cycle_card(accounts, settings), do: CycleCard.resolve(accounts, settings).card
 
   defp do_build(group_id, settings, accounts, card, today) do
     open_month = Invoices.current_month(card, today)
