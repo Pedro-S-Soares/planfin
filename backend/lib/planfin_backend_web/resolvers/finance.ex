@@ -6,6 +6,7 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
   alias PlanfinBackend.Finance.{
     Allowance,
     Bills,
+    CycleCard,
     CyclePlan,
     MonthPlan,
     Invoices,
@@ -642,6 +643,8 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
   end
 
   defp format_settings(group_id, settings, today) do
+    cycle = group_id |> Finance.list_accounts() |> CycleCard.resolve(settings)
+
     upcoming =
       if Salary.configured?(settings) do
         group_id
@@ -666,6 +669,8 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
       salary_business_day: settings.salary_business_day,
       salary_account_id: settings.salary_account_id,
       cycle_card_id: settings.cycle_card_id,
+      effective_cycle_card_id: cycle.card && cycle.card.id,
+      replaced_cycle_card_name: cycle.replaced && cycle.replaced.name,
       reserve_goal: decimal_string(settings.reserve_goal),
       upcoming_salary_dates: upcoming
     }
@@ -707,6 +712,7 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
     %{
       card_id: plan.card.id,
       card_name: plan.card.name,
+      replaced_card_name: plan.replaced_card && plan.replaced_card.name,
       current: format_cycle_block(plan.current),
       next: format_cycle_block(plan.next)
     }

@@ -80,6 +80,13 @@ export function PlanHomeCard({ today, dailyLimit, fallback }: PlanHomeCardProps)
 
   return (
     <Block style={styles.spaced}>
+      {plan.replacedCardName ? (
+        <Pressable accessibilityRole="button" onPress={openPlan}>
+          <AppText variant="caption" tone="warning" style={{ marginBottom: 6 }}>
+            O cartão do planejamento ({plan.replacedCardName}) foi arquivado; o plano usa o {plan.cardName}. Confirmar ›
+          </AppText>
+        </Pressable>
+      ) : null}
       <AppText variant="label" tone="muted">
         {heroLabel}
       </AppText>

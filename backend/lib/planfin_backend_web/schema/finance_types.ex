@@ -167,8 +167,13 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     field :salary_amount, :string
     field :salary_business_day, :integer
     field :salary_account_id, :id
-    @desc "Card whose invoice cycle drives the plan (null: the first card)"
+    @desc "Card chosen to drive the plan (stored; may point at an archived card)"
     field :cycle_card_id, :id
+    @desc "Card the plan is actually built on: the chosen one, else the oldest active card"
+    field :effective_cycle_card_id, :id
+
+    @desc "Name of the chosen card when it was archived and another one stands in (needs confirmation)"
+    field :replaced_cycle_card_name, :string
     field :reserve_goal, :string
     @desc "Next salary dates (with manual overrides applied)"
     field :upcoming_salary_dates, list_of(:salary_date)
@@ -307,6 +312,8 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
   object :cycle_plan do
     field :card_id, :id
     field :card_name, :string
+    @desc "The plan's card was archived: its name (the plan now uses card_name until confirmed)"
+    field :replaced_card_name, :string
     field :current, :cycle_block
     field :next, :cycle_block
   end
