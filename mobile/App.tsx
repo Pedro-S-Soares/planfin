@@ -46,6 +46,7 @@ import { TransferScreen } from "./src/modules/finance/TransferScreen";
 import { BillsScreen } from "./src/modules/finance/BillsScreen";
 import { BillFormScreen } from "./src/modules/finance/BillFormScreen";
 import { PayBillScreen } from "./src/modules/finance/PayBillScreen";
+import { CloseCycleScreen } from "./src/modules/finance/close-cycle/CloseCycleScreen";
 import { SkipBillScreen } from "./src/modules/finance/SkipBillScreen";
 import { SalarySettingsScreen } from "./src/modules/finance/SalarySettingsScreen";
 import { MonthPlanScreen } from "./src/modules/finance/MonthPlanScreen";
@@ -100,6 +101,7 @@ export type AppStackParamList = {
   SkipBill: { billId: string; month: string; name: string; isCard: boolean };
   SalarySettings: undefined;
   MonthPlan: undefined;
+  CloseCycle: undefined;
   Transfer: {
     fromAccountId?: string;
     toAccountId?: string;
@@ -143,6 +145,7 @@ const PayBillSheet = sheetScreen(PayBillScreen, "Registrar pagamento");
 const SkipBillSheet = sheetScreen(SkipBillScreen, "Pular despesa fixa");
 const EditPeriodSheet = sheetScreen(EditPeriodScreen, "Editar período");
 const CreatePeriodSheet = sheetScreen(CreatePeriodScreen, "Novo planejamento");
+const CloseCycleSheet = sheetScreen(CloseCycleScreen, "Encerrar ciclo");
 
 function pushOptions(title: string) {
   return { ...modalOptions(title), presentation: "card" as const };
@@ -315,6 +318,7 @@ function AppNavigator() {
           <AppStack.Screen name="SkipBill" component={SkipBillSheet} options={SHEET_ROUTE_OPTIONS} />
           <AppStack.Screen name="SalarySettings" component={SalarySettingsScreen} options={pushOptions("Salário e ciclo")} />
           <AppStack.Screen name="MonthPlan" component={MonthPlanScreen} options={pushOptions("Planejamento")} />
+          <AppStack.Screen name="CloseCycle" component={CloseCycleSheet} options={SHEET_ROUTE_OPTIONS} />
         </>
       )}
     </AppStack.Navigator>

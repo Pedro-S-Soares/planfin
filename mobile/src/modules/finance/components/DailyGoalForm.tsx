@@ -20,10 +20,12 @@ type DailyGoalFormProps = {
   startDate: string;
   endDate: string;
   today: string;
+  /** Called once the goal is applied (e.g. to close the "Encerrar ciclo" sheet). */
+  onApplied?: () => void;
 };
 
 /** Daily goal of a cycle: suggestion, what is left for the allowance and the button that applies it. */
-export function DailyGoalForm({ available, days, startDate, endDate, today }: DailyGoalFormProps) {
+export function DailyGoalForm({ available, days, startDate, endDate, today, onApplied }: DailyGoalFormProps) {
   const { currency } = useCurrency();
   const money = (v: number) => formatMoney(v, currency.symbol);
   const { refetch: refetchPeriod, setSelectedPeriod, period } = usePeriod();
@@ -42,6 +44,7 @@ export function DailyGoalForm({ available, days, startDate, endDate, today }: Da
       const applied = data.applyDailyGoal;
       if (applied?.id && applied.status === "active") await setSelectedPeriod(applied.id);
       refetchPeriod();
+      onApplied?.();
     },
     onError: () => undefined, // o toast global avisa o erro
   });

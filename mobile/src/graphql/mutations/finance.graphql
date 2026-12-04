@@ -225,8 +225,8 @@ mutation RegisterSalary($amount: String, $date: String!, $month: String) {
   }
 }
 
-mutation DistributeAllowance($amount: String, $today: String) {
-  distributeAllowance(amount: $amount, today: $today) {
+mutation DistributeAllowance($amount: String, $today: String, $asClosed: Boolean) {
+  distributeAllowance(amount: $amount, today: $today, asClosed: $asClosed) {
     amount
     distributed
     canDistribute
