@@ -12,7 +12,6 @@ defmodule PlanfinBackend.Finance.CyclePlan do
 
         saldo da conta principal
       + salários e entradas previstas (inclusive o salário do parceiro) até lá
-      + vale alimentação (aberta): o saldo de hoje
       − fatura do cartão até agora
       − fixas do cartão que ainda entram nela (aberta)
       − o que resta das cotas desta fatura (aberta; uma cota fechada não reserva mais nada)
@@ -26,13 +25,18 @@ defmodule PlanfinBackend.Finance.CyclePlan do
   eve of the next one:
 
         salário + salário do parceiro + entradas previstas
-      + créditos do vale que caem durante a fatura atual (e o saldo, se ela fechou)
       − fixas do cartão lançadas no ciclo
       − cotas da fatura, pelo valor cheio (fechada: pelo que foi gasto)
       − parcelas que caem na fatura
       − faturas dos outros cartões que vencem na janela
       − fixas e avulsos no boleto da janela
       = livre para gastos variáveis no ciclo
+
+  **Meal voucher** — not money of the plan: it can't pay a bill nor go to the
+  allowance. Each block shows it apart (`vouchers`), like a quota: the balance
+  of today plus the credits arriving until the block's last purchase day, and
+  what was already spent with it in the block. Leftover voucher money stays in
+  the voucher account.
   """
 
   import Ecto.Query, warn: false
@@ -153,9 +157,13 @@ defmodule PlanfinBackend.Finance.CyclePlan do
       salaries: pending_salaries(ctx, dates.window_end),
       partner: partner,
       incomes: pending |> Enum.filter(&income?(&1, partner)) |> Enum.map(&item/1),
-      # Only today's voucher balance: a credit arriving before the closing is
-      # spent in the next cycle (see next_block/3).
-      benefits: if(status == "open", do: benefit_items(ctx, nil, nil, true), else: []),
+      # The voucher is apart from the plan (see the moduledoc).
+      benefits: [],
+      vouchers:
+        if(status == "open",
+          do: voucher_items(ctx, dates.purchase_start, Date.add(dates.closing_date, -1)),
+          else: []
+        ),
       invoice: %{
         label: "Fatura #{card.name}",
         date: dates.due_date,
@@ -181,7 +189,6 @@ defmodule PlanfinBackend.Finance.CyclePlan do
       sum(block.salaries)
       |> Decimal.add(sum(block.incomes))
       |> Decimal.add(partner_amount(partner))
-      |> Decimal.add(sum(block.benefits))
 
     outflows =
       block.invoice.amount
@@ -243,15 +250,8 @@ defmodule PlanfinBackend.Finance.CyclePlan do
         in_window
         |> Enum.filter(&(&1.status in ["pending", "overdue"] and income?(&1, partner)))
         |> Enum.map(&item/1),
-      # The credits arriving during the current invoice are spent in this
-      # cycle; today's balance too once the current invoice is closed.
-      benefits:
-        benefit_items(
-          ctx,
-          current.purchase_start,
-          current.last_purchase_date,
-          current.status == "closed"
-        ),
+      benefits: [],
+      vouchers: voucher_items(ctx, dates.purchase_start, Date.add(dates.closing_date, -1)),
       invoice: nil,
       card_bills: Enum.map(card_bills, &planned_item/1),
       # Planned at their full value, whatever gets spent.
@@ -281,7 +281,6 @@ defmodule PlanfinBackend.Finance.CyclePlan do
       |> Decimal.add(sum(block.salaries))
       |> Decimal.add(partner_amount(partner))
       |> Decimal.add(sum(block.incomes))
-      |> Decimal.add(sum(block.benefits))
 
     outflows =
       sum(block.card_bills)
@@ -329,29 +328,34 @@ defmodule PlanfinBackend.Finance.CyclePlan do
 
   # ---- Meal voucher ----
 
-  # Voucher money of a block: the balance of today (when asked) plus the
-  # monthly credits still to arrive from `from` to `to` (nil: none). Today's
-  # credit is already recorded, so it is inside the balance.
-  defp benefit_items(ctx, from, to, with_balance?) do
+  # Each voucher account seen from a block buying from `start` to `last_day`:
+  # today's balance plus the credits still to arrive until the last purchase
+  # day (today's credit is already recorded, so it is inside the balance), and
+  # what the block already spent with it.
+  defp voucher_items(ctx, start, last_day) do
     ctx.accounts
     |> Enum.filter(&(&1.kind == "benefit"))
-    |> Enum.flat_map(fn account ->
-      balance =
-        if with_balance?,
-          do: [
-            %{
-              label: "#{account.name} · saldo hoje",
-              date: ctx.today,
-              amount: Finance.account_balance(account, ctx.today)
-            }
-          ],
-          else: []
+    |> Enum.map(fn account ->
+      balance = Finance.account_balance(account, ctx.today)
+      credits = benefit_credits(account, ctx.today, ctx.today, last_day)
 
-      balance ++ benefit_credits(account, ctx.today, from, to)
+      spent =
+        if Date.compare(start, ctx.today) == :gt,
+          do: zero(),
+          else: Benefits.spent_between(account, start, ctx.today)
+
+      %{
+        account_id: account.id,
+        label: account.name,
+        balance: balance,
+        credits: credits,
+        total: Decimal.add(balance, sum(credits)),
+        spent: spent,
+        until: last_day
+      }
     end)
   end
 
-  defp benefit_credits(_account, _today, nil, _to), do: []
   defp benefit_credits(%{monthly_credit: nil}, _today, _from, _to), do: []
   defp benefit_credits(%{credit_day: nil}, _today, _from, _to), do: []
 

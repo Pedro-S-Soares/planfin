@@ -291,7 +291,11 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     field :salaries, list_of(:plan_item)
     field :partner, :partner_income
     field :incomes, list_of(:plan_item)
+    @desc "Deprecated: always empty; the meal voucher is apart from the plan (see vouchers)"
     field :benefits, list_of(:plan_item)
+
+    @desc "Meal voucher accounts seen from this block: a spending bucket apart from the plan"
+    field :vouchers, list_of(:plan_voucher)
     @desc "Cycle card invoice so far (current block only)"
     field :invoice, :plan_item
     field :card_bills, list_of(:plan_item)
@@ -316,6 +320,22 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     field :goal_start, :string
     @desc "Purchase days from goal_start to the eve of the closing"
     field :days, :integer
+  end
+
+  @desc "A meal voucher account in a block: balance today + credits until the last purchase day"
+  object :plan_voucher do
+    field :account_id, :id
+    field :label, :string
+    @desc "Voucher balance today"
+    field :balance, :string
+    @desc "Credits still to arrive until the block's last purchase day"
+    field :credits, list_of(:plan_item)
+    @desc "balance + credits: what the voucher can still pay in the block"
+    field :total, :string
+    @desc "Already spent with the voucher in the block (purchase start to today)"
+    field :spent, :string
+    @desc "Last purchase day of the block"
+    field :until, :string
   end
 
   object :cycle_plan do

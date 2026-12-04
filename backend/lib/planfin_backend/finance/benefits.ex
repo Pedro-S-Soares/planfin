@@ -3,9 +3,11 @@ defmodule PlanfinBackend.Finance.Benefits do
   Meal voucher accounts (`kind: "benefit"`).
 
   They work like an account with its own balance and receive `monthly_credit`
-  on `credit_day` every month (clamped to the month's last day). The voucher
-  balance feeds the variable budget of the month plan, so spending on it
-  counts in the daily limit; the credit itself does not.
+  on `credit_day` every month (clamped to the month's last day). The voucher is
+  a spending bucket apart, like a quota: it is not money of the plan (it can't
+  pay bills nor go to the allowance), and a purchase paid with it is outside
+  the daily budget. Only what goes beyond its balance reaches the daily
+  allowance (`excess_between/3`).
 
   The credit is recorded lazily, like card bills: before reads, every credit
   date that has arrived since the account's reconciliation becomes an income
@@ -79,5 +81,47 @@ defmodule PlanfinBackend.Finance.Benefits do
       e.account_id == ^account.id and e.date == ^date and e.source == "benefit_credit"
     )
     |> Repo.exists?()
+  end
+
+  @doc """
+  What the voucher purchases dated from `from` to `to` spent beyond the
+  voucher balance: the part that reaches the daily allowance, like a quota
+  overspend. For each day with a voucher purchase outside the budget, the
+  growth of the account's overdraft that day.
+  """
+  def excess_between(group_id, %Date{} = from, %Date{} = to) do
+    PlanfinBackend.Expenses.Expense
+    |> join(:inner, [e], a in Account, on: a.id == e.account_id)
+    |> where(
+      [e, a],
+      e.group_id == ^group_id and a.kind == "benefit" and e.type == "expense" and
+        e.counts_in_budget == false and e.date >= ^from and e.date <= ^to
+    )
+    |> distinct(true)
+    |> select([e, a], {a, e.date})
+    |> Repo.all()
+    |> Enum.reduce(Decimal.new("0"), fn {account, date}, acc ->
+      grown = Decimal.sub(overdraft(account, date), overdraft(account, Date.add(date, -1)))
+      Decimal.add(acc, Decimal.max(grown, 0))
+    end)
+  end
+
+  defp overdraft(account, date) do
+    account
+    |> PlanfinBackend.Finance.account_balance(date)
+    |> Decimal.negate()
+    |> Decimal.max(0)
+  end
+
+  @doc "Voucher purchases (expenses) of the account dated from `from` to `to`."
+  def spent_between(%Account{id: id}, %Date{} = from, %Date{} = to) do
+    PlanfinBackend.Expenses.Expense
+    |> where(
+      [e],
+      e.account_id == ^id and e.type == "expense" and e.date >= ^from and e.date <= ^to
+    )
+    |> select([e], sum(e.amount))
+    |> Repo.one()
+    |> Kernel.||(Decimal.new("0"))
   end
 end

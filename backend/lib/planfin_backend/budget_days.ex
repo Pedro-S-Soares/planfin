@@ -12,7 +12,7 @@ defmodule PlanfinBackend.BudgetDays do
   alias PlanfinBackend.Periods
   alias PlanfinBackend.Periods.BudgetDay
   alias PlanfinBackend.Expenses.Expense
-  alias PlanfinBackend.Finance.Quotas
+  alias PlanfinBackend.Finance.Overspend
 
   @cascade_abandon_threshold_days 60
 
@@ -156,7 +156,7 @@ defmodule PlanfinBackend.BudgetDays do
     total_budget
     |> Decimal.sub(total_expenses || Decimal.new("0"))
     |> Decimal.add(total_income || Decimal.new("0"))
-    |> Decimal.sub(Quotas.excess_between(period.group_id, period.start_date, today))
+    |> Decimal.sub(Overspend.between(period.group_id, period.start_date, today))
   end
 
   @doc """
@@ -193,7 +193,7 @@ defmodule PlanfinBackend.BudgetDays do
     period.total_budget
     |> Decimal.sub(total_expenses || Decimal.new("0"))
     |> Decimal.add(total_income || Decimal.new("0"))
-    |> Decimal.sub(Quotas.excess_between(period.group_id, period.start_date, period.end_date))
+    |> Decimal.sub(Overspend.between(period.group_id, period.start_date, period.end_date))
   end
 
   @doc """
@@ -318,6 +318,6 @@ defmodule PlanfinBackend.BudgetDays do
 
     (total_expenses || Decimal.new("0"))
     |> Decimal.sub(total_income || Decimal.new("0"))
-    |> Decimal.add(Quotas.excess_between(group_id, date, date))
+    |> Decimal.add(Overspend.between(group_id, date, date))
   end
 end

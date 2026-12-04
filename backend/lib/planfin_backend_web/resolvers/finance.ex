@@ -740,6 +740,18 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
       partner: format_partner(b.partner),
       incomes: items.(b.incomes),
       benefits: items.(b.benefits),
+      vouchers:
+        Enum.map(b.vouchers, fn v ->
+          %{
+            account_id: v.account_id,
+            label: v.label,
+            balance: Decimal.to_string(v.balance),
+            credits: items.(v.credits),
+            total: Decimal.to_string(v.total),
+            spent: Decimal.to_string(v.spent),
+            until: Date.to_iso8601(v.until)
+          }
+        end),
       invoice: b.invoice && item.(b.invoice),
       card_bills: items.(b.card_bills),
       installments: items.(b.installments),

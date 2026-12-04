@@ -304,6 +304,7 @@ fragment CycleBlockFields on CycleBlock {
   partner { month label date amount received }
   incomes { label date amount }
   benefits { label date amount }
+  vouchers { accountId label balance credits { label date amount } total spent until }
   invoice { label date amount }
   cardBills { label date amount }
   installments { label date amount }

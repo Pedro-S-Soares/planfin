@@ -17,8 +17,10 @@ defmodule PlanfinBackend.Expenses do
   Optional attrs beyond the expense fields:
 
     * `:account_id` — account/card the money moved through. Entries on an
-      `allowance` or `reserve` account never count in the budget. Meal
-      voucher (`benefit`) spending does: the voucher feeds the variable budget.
+      `allowance`, `reserve` or `benefit` (meal voucher) account never count
+      in the budget. The voucher is a spending bucket of its own, like a
+      quota: only what goes beyond its balance reaches the daily allowance
+      (see `Finance.Benefits.excess_between/3`).
     * `:installments` — number of card installments (requires a credit card).
       The amount is the purchase total; it is split in equal parcels (the cent
       remainder goes to the first). Only the first parcel follows
@@ -275,7 +277,7 @@ defmodule PlanfinBackend.Expenses do
   end
 
   defp counts_in_budget?(_requested, %{kind: kind})
-       when kind in ["allowance", "reserve"],
+       when kind in ["allowance", "reserve", "benefit"],
        do: false
 
   defp counts_in_budget?(false, _account), do: false
@@ -319,6 +321,7 @@ defmodule PlanfinBackend.Expenses do
         with {:ok, account} <- fetch_new_account(group_id, attrs),
              :ok <- validate_quota(group_id, Map.get(attrs, :quota_id)),
              {:ok, attrs} <- left_quota_attrs(expense, attrs),
+             {:ok, attrs} <- left_benefit_attrs(expense, attrs, account),
              {:ok, attrs} <- budget_link_attrs(expense, attrs, account) do
           expense
           |> Expense.changeset(attrs)
@@ -375,7 +378,12 @@ defmodule PlanfinBackend.Expenses do
   defp left_quota_attrs(
          %Expense{counts_in_budget: false, source: nil, installment_group_id: nil} = expense,
          %{quota_id: nil} = attrs
-       ) do
+       ),
+       do: back_to_budget(expense, attrs)
+
+  defp left_quota_attrs(_expense, attrs), do: {:ok, attrs}
+
+  defp back_to_budget(expense, attrs) do
     date = Map.get(attrs, :date, expense.date)
 
     with {:ok, period} <- get_active_period_or_error(expense.group_id),
@@ -392,16 +400,40 @@ defmodule PlanfinBackend.Expenses do
     end
   end
 
-  defp left_quota_attrs(_expense, attrs), do: {:ok, attrs}
+  # A voucher purchase moved to a spending account (a card, the checking)
+  # comes back to the daily budget, like a purchase taken out of its quota.
+  defp left_benefit_attrs(
+         %Expense{counts_in_budget: false, quota_id: nil, source: nil, installment_group_id: nil} =
+           expense,
+         attrs,
+         %{kind: kind} = account
+       )
+       when kind not in ["allowance", "reserve", "benefit"] do
+    if benefit_account?(expense.account_id) and is_nil(Map.get(attrs, :quota_id)) and
+         account.id != expense.account_id,
+       do: back_to_budget(expense, attrs),
+       else: {:ok, attrs}
+  end
+
+  defp left_benefit_attrs(_expense, attrs, _account), do: {:ok, attrs}
+
+  defp benefit_account?(nil), do: false
+
+  defp benefit_account?(account_id) do
+    match?(%{kind: "benefit"}, Repo.get(PlanfinBackend.Finance.Account, account_id))
+  end
 
   # Budget entries must stay inside their period and keep the right budget_day;
-  # moving one to an allowance/reserve account takes it out of the budget.
+  # moving one to an allowance/reserve account takes it out of the budget, and
+  # so does moving it to the meal voucher (only on an actual move: old voucher
+  # purchases recorded in the budget stay there when edited).
   defp budget_link_attrs(%Expense{counts_in_budget: true} = expense, attrs, account) do
     expense = Repo.preload(expense, :period)
     new_date = Map.get(attrs, :date, expense.date)
 
     cond do
       match?(%{kind: kind} when kind in ["allowance", "reserve"], account) or
+        (match?(%{kind: "benefit"}, account) and account.id != expense.account_id) or
           moved_into_quota?(expense, attrs) ->
         {:ok, Map.merge(attrs, %{counts_in_budget: false, period_id: nil, budget_day_id: nil})}
 

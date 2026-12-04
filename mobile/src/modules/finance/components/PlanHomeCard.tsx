@@ -13,6 +13,7 @@ import { parseISODate, toISODate } from "../../../lib/date";
 import { palette, radius, space } from "../../../theme";
 import { formatMoney, formatShortDate, toNumber } from "../format";
 import type { AppStackParamList } from "../../../../App";
+import { VoucherLines } from "./VoucherLines";
 
 type Navigation = NativeStackNavigationProp<AppStackParamList>;
 
@@ -133,6 +134,10 @@ export function PlanHomeCard({ today, dailyLimit, fallback }: PlanHomeCardProps)
           HOJE
         </AppText>
         {today}
+        {/* The voucher of the invoice taking purchases: a bucket apart from the daily goal. */}
+        <View style={styles.voucher}>
+          <VoucherLines vouchers={isOpen ? plan.current.vouchers : plan.next.vouchers} isCompact />
+        </View>
         {isGoalOverPlan ? (
           <View style={styles.warning}>
             <AppText variant="body" tone="warning">
@@ -190,6 +195,9 @@ const styles = StyleSheet.create({
     paddingTop: space.md,
     borderTopWidth: 1,
     borderTopColor: palette.rule,
+  },
+  voucher: {
+    marginTop: space.sm,
   },
   sectionTitle: {
     marginBottom: space.sm,

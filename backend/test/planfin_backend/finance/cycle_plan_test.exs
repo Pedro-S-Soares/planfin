@@ -117,12 +117,17 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
     # Rent of Nov 5 and Dec 5
     assert Decimal.equal?(sum(c.fixed_bills), Decimal.new("3000"))
 
-    # Caju: only today's R$ 800; the credit of Nov 1 is for the next cycle
-    assert [%{label: "Caju · saldo hoje"}] = c.benefits
-    assert Decimal.equal?(sum(c.benefits), Decimal.new("800"))
+    # Caju is apart from the plan: today's R$ 800 plus the Nov 1 credit, which
+    # arrives before the closing (Nov 5)
+    assert c.benefits == []
+    assert [%{label: "Caju", spent: spent} = voucher] = c.vouchers
+    assert Decimal.equal?(voucher.balance, Decimal.new("800"))
+    assert [%{date: ~D[2026-11-01]}] = voucher.credits
+    assert Decimal.equal?(voucher.total, Decimal.new("1950"))
+    assert Decimal.equal?(spent, Decimal.new("0"))
 
-    # 1400 + 10607 + 2700 + 800 − 7000 − 20 − 200 − 3000
-    assert Decimal.equal?(c.result, Decimal.new("5287"))
+    # 1400 + 10607 + 2700 − 7000 − 20 − 200 − 3000
+    assert Decimal.equal?(c.result, Decimal.new("4487"))
     assert c.goal_start == @today
     assert c.days == 9
   end
@@ -138,9 +143,11 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
     assert n.last_purchase_date == ~D[2026-12-04]
     assert n.due_date == ~D[2026-12-15]
     assert Decimal.equal?(n.partner.amount, Decimal.new("3000"))
-    # The credit of Nov 1, arriving during the current invoice
-    assert [%{date: ~D[2026-11-01]}] = n.benefits
-    assert Decimal.equal?(sum(n.benefits), Decimal.new("1150"))
+    # The voucher is apart: balance + the Nov 1 and Dec 1 credits (until Dec 4)
+    assert n.benefits == []
+    assert [voucher] = n.vouchers
+    assert [%{date: ~D[2026-11-01]}, %{date: ~D[2026-12-01]}] = voucher.credits
+    assert Decimal.equal?(voucher.total, Decimal.new("3100"))
     assert Decimal.equal?(sum(n.card_bills), Decimal.new("75.90"))
     assert Decimal.equal?(sum(n.installments), Decimal.new("200"))
     # Nubank invoice due Jan 5
@@ -149,8 +156,8 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
     # Rent of Jan 5 (Dec 5 is paid by November's salary)
     assert [%{date: ~D[2027-01-05]}] = n.fixed_bills
 
-    # 10607 + 3000 + 1150 − 75.90 − 200 − 100 − 1500
-    assert Decimal.equal?(n.result, Decimal.new("12881.10"))
+    # 10607 + 3000 − 75.90 − 200 − 100 − 1500
+    assert Decimal.equal?(n.result, Decimal.new("11731.10"))
     assert n.goal_start == ~D[2026-11-05]
     assert n.days == 30
   end
@@ -166,9 +173,9 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
     # Purchases of the open invoice count in the daily goal from today
     assert plan.next.goal_start == ~D[2026-11-08]
     assert plan.next.days == 27
-    # The voucher balance (with the Nov 1 credit) goes to the invoice taking
-    # purchases now; the Dec 1 credit is for the cycle after it
-    assert [%{label: "Caju · saldo hoje"}] = plan.next.benefits
+    # The voucher is shown with the invoice taking purchases now
+    assert plan.current.vouchers == []
+    assert [%{label: "Caju"}] = plan.next.vouchers
 
     # What is left after paying the closed invoice starts the open one
     assert %{date: window_end, amount: carried} = plan.next.carry
@@ -204,8 +211,8 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
 
     assert [%{label: "Presente"}, %{label: "Mesada Dri"}] = plan.next.one_off_bills
     refute Enum.any?(plan.next.card_bills, &(&1.label == "Presente"))
-    # 12881.10 − 250 − 400
-    assert Decimal.equal?(plan.next.result, Decimal.new("12231.10"))
+    # 11731.10 − 250 − 400
+    assert Decimal.equal?(plan.next.result, Decimal.new("11081.10"))
   end
 
   test "a received partner salary no longer counts as expected" do
@@ -216,7 +223,7 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
     {:ok, plan} = CyclePlan.build(ctx.group.id, @today)
     assert plan.current.partner.received
     # The income entry is in the balance now (+2700) and the expectation is gone (−2700)
-    assert Decimal.equal?(plan.current.result, Decimal.new("5287"))
+    assert Decimal.equal?(plan.current.result, Decimal.new("4487"))
   end
 
   describe "set_partner_income" do
@@ -314,9 +321,9 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
 
     assert [%{label: "Óculos", date: ~D[2026-11-04]}] = plan.current.one_off_bills
     assert Enum.map(plan.next.one_off_bills, & &1.label) == ["Presente de Natal", "Conserto"]
-    # 5287 − 600 and 12881.10 − 250 − 180
-    assert Decimal.equal?(plan.current.result, Decimal.new("4687"))
-    assert Decimal.equal?(plan.next.result, Decimal.new("12451.10"))
+    # 4487 − 600 and 11731.10 − 250 − 180
+    assert Decimal.equal?(plan.current.result, Decimal.new("3887"))
+    assert Decimal.equal?(plan.next.result, Decimal.new("11301.10"))
   end
 
   describe "spending quotas of the cycle card" do
@@ -368,8 +375,8 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
       assert Decimal.equal?(planned, Decimal.new("150"))
       assert Decimal.equal?(spent, Decimal.new("60"))
       assert Decimal.equal?(plan.current.invoice.amount, Decimal.new("7060"))
-      # 5287 − 60 on the invoice − 90 still reserved = 5287 − 150
-      assert Decimal.equal?(plan.current.result, Decimal.new("5137"))
+      # 4487 − 60 on the invoice − 90 still reserved = 4487 − 150
+      assert Decimal.equal?(plan.current.result, Decimal.new("4337"))
     end
 
     test "a recurring quota is planned at its full value in the next invoice too" do
@@ -380,8 +387,8 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
       assert [%{amount: amount}] = plan.next.quotas
       assert Decimal.equal?(amount, Decimal.new("150"))
       refute Enum.any?(plan.next.card_bills, &(&1.label == "Lavagem do carro"))
-      # 12881.10 − 150
-      assert Decimal.equal?(plan.next.result, Decimal.new("12731.10"))
+      # 11731.10 − 150
+      assert Decimal.equal?(plan.next.result, Decimal.new("11581.10"))
     end
 
     test "a one-off quota only enters its invoice" do
@@ -410,7 +417,7 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
       assert Decimal.equal?(left, Decimal.new("0"))
       assert Decimal.equal?(spent, Decimal.new("180"))
       # The 30 beyond the quota cost the plan 30 more than planned
-      assert Decimal.equal?(plan.current.result, Decimal.new("5107"))
+      assert Decimal.equal?(plan.current.result, Decimal.new("4307"))
       # and come out of the daily budget on the day they were spent
       assert Decimal.equal?(
                PlanfinBackend.BudgetDays.get_total_spent_for_day(ctx.group.id, @today),
@@ -444,8 +451,8 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
       wash(ctx, quota, "60", ~D[2026-10-26])
 
       {:ok, open} = CyclePlan.build(ctx.group.id, @today)
-      # 5287 − 60 on the invoice − 90 still reserved
-      assert Decimal.equal?(open.current.result, Decimal.new("5137"))
+      # 4487 − 60 on the invoice − 90 still reserved
+      assert Decimal.equal?(open.current.result, Decimal.new("4337"))
 
       {:ok, _} = Quotas.close(ctx.group.id, ctx.user.id, quota.id, {2026, 11})
       {:ok, closed} = CyclePlan.build(ctx.group.id, @today)
@@ -457,7 +464,7 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
       assert Decimal.equal?(spent, Decimal.new("60"))
       assert Decimal.equal?(freed, Decimal.new("90"))
       # "Livre até o fechamento" goes up by the 90 that are no longer reserved
-      assert Decimal.equal?(closed.current.result, Decimal.new("5227"))
+      assert Decimal.equal?(closed.current.result, Decimal.new("4427"))
 
       # The next invoice of the recurring quota is reserved whole, as before
       assert [%{amount: dec, closed: false}] = closed.next.quotas
@@ -478,7 +485,7 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
       assert Decimal.equal?(spent, Decimal.new("100"))
       # The closure still freed 90; the 40 are on the invoice like any purchase
       assert Decimal.equal?(freed, Decimal.new("90"))
-      assert Decimal.equal?(plan.current.result, Decimal.new("5187"))
+      assert Decimal.equal?(plan.current.result, Decimal.new("4387"))
       # and come out of the daily budget of their day
       assert Decimal.equal?(
                PlanfinBackend.BudgetDays.get_total_spent_for_day(ctx.group.id, @today),
@@ -500,7 +507,7 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
 
       assert [%{amount: left, closed: false}] = plan.current.quotas
       assert Decimal.equal?(left, Decimal.new("90"))
-      assert Decimal.equal?(plan.current.result, Decimal.new("5137"))
+      assert Decimal.equal?(plan.current.result, Decimal.new("4337"))
     end
 
     test "closing a one-off quota of the next invoice plans it at what was spent" do
