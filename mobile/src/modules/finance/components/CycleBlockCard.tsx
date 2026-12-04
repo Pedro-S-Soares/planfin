@@ -20,6 +20,8 @@ type CycleBlockCardProps = {
   footer?: ReactNode;
   /** The next invoice already takes today's purchases (the current one closed). */
   isTakingPurchases?: boolean;
+  /** Called once the daily goal of the block is applied. */
+  onGoalApplied?: () => void;
 };
 
 const lines = (items: (PlanLine | null)[] | null | undefined): PlanLine[] =>
@@ -52,7 +54,7 @@ function headerTexts(block: CycleBlockFieldsFragment, cardName: string, isTaking
 }
 
 /** One invoice of the cycle card and the money that pays it, as on paper. */
-export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchases = false }: CycleBlockCardProps) {
+export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchases = false, onGoalApplied }: CycleBlockCardProps) {
   const { currency } = useCurrency();
   const money = (v: number | string | null | undefined) => formatMoney(v, currency.symbol);
   const { title, subtitle, resultLabel } = headerTexts(block, cardName, isTakingPurchases);
@@ -67,6 +69,7 @@ export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchas
   const days = block.days ?? 0;
   const carry = block.carry;
   const quotaLeftovers = lines(block.quotaLeftovers);
+  const previousPending = lines(block.previousPending);
   const carryAmount = toNumber(carry?.amount);
 
   return (
@@ -95,6 +98,11 @@ export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchas
               inclui {l.label}: {money(l.amount)}
             </Text>
           ))}
+        </View>
+      ) : null}
+      {previousPending.length > 0 ? (
+        <View style={{ marginTop: -4, marginBottom: 8 }}>
+          <PlanSection sign="info" title="já descontados da sobra: Pendentes do ciclo anterior" items={previousPending} />
         </View>
       ) : null}
       <PlanSection sign="+" title={block.status === "next" ? "Salário" : "Salário a receber"} items={lines(block.salaries)} emptyText="—" />
@@ -145,6 +153,7 @@ export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchas
           startDate={block.goalStart}
           endDate={block.lastPurchaseDate}
           today={today}
+          onApplied={onGoalApplied}
         />
       ) : null}
     </Block>

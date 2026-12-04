@@ -9,7 +9,8 @@ import { Icon } from "../../../components/ui/Icon";
 export type PlanLine = { label?: string | null; date?: string | null; amount?: string | null };
 
 type PlanSectionProps = {
-  sign: "+" | "−";
+  /** "info": a detail of the line above, already counted there (no sign, muted). */
+  sign: "+" | "−" | "info";
   title: string;
   items: PlanLine[];
   /** Shown instead of a sum when there are no items. */
@@ -23,7 +24,8 @@ export function PlanSection({ sign, title, items, emptyText, hideCount }: PlanSe
   const { currency } = useCurrency();
   const [open, setOpen] = useState(false);
   const total = items.reduce((acc, i) => acc + toNumber(i.amount), 0);
-  const color = sign === "+" && total >= 0 ? palette.income : total < 0 && sign === "+" ? palette.danger : palette.ink;
+  const isInfo = sign === "info";
+  const color = isInfo ? palette.muted : sign === "+" && total >= 0 ? palette.income : total < 0 && sign === "+" ? palette.danger : palette.ink;
 
   return (
     <View style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: palette.rule }}>
@@ -33,17 +35,19 @@ export function PlanSection({ sign, title, items, emptyText, hideCount }: PlanSe
         activeOpacity={0.7}
         style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}
       >
-        <Text style={{ flex: 1, fontSize: 14, color: palette.ink }}>
+        <Text style={{ flex: 1, fontSize: isInfo ? 12 : 14, color: isInfo ? palette.muted : palette.ink }}>
           {title}
           {items.length > 0 && !hideCount ? (
             <Text style={{ color: palette.muted }}>{open ? "" : `  (${items.length})`}</Text>
           ) : null}
         </Text>
         {items.length > 0 && !hideCount ? <Icon name={open ? "chevron-up" : "chevron-down"} size={18} /> : null}
-        <Text style={{ fontSize: 14, fontWeight: "700", color }}>
+        <Text style={{ fontSize: isInfo ? 12 : 14, fontWeight: isInfo ? "400" : "700", color }}>
           {items.length === 0 && emptyText
             ? emptyText
-            : formatMoney(sign === "+" ? total : -total, currency.symbol, { sign: "always" }).replace(/^-/, "− ")
+            : isInfo
+              ? formatMoney(total, currency.symbol)
+              : formatMoney(sign === "+" ? total : -total, currency.symbol, { sign: "always" }).replace(/^-/, "− ")
                 .replace(/^\+/, "+ ")}
         </Text>
       </TouchableOpacity>

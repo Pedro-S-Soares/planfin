@@ -14,6 +14,7 @@ import { palette, radius, space } from "../../../theme";
 import { formatMoney, formatShortDate, toNumber } from "../format";
 import type { AppStackParamList } from "../../../../App";
 import { VoucherLines } from "./VoucherLines";
+import { cycleMonthName } from "../close-cycle/cycle-month";
 
 type Navigation = NativeStackNavigationProp<AppStackParamList>;
 
@@ -47,7 +48,7 @@ function nextDay(iso: string | null | undefined): string | null {
 export function PlanHomeCard({ today, dailyLimit, fallback }: PlanHomeCardProps) {
   const navigation = useNavigation<Navigation>();
   const { currency } = useCurrency();
-  const { period } = usePeriod();
+  const { period, periods } = usePeriod();
   const { data, refetch } = useCyclePlanQuery({ variables: { today: toISODate(new Date()) }, fetchPolicy: "cache-and-network" });
 
   useFocusEffect(
@@ -72,8 +73,13 @@ export function PlanHomeCard({ today, dailyLimit, fallback }: PlanHomeCardProps)
   const planResult = isOpen ? current : next;
   const isPlanShort = planResult <= 0;
   const isGoalOverPlan = goal > 0 && (isPlanShort || (planPerDay !== null && goal > planPerDay + 0.005));
-  // The invoice closed and no daily goal covers the open one yet: time to start the new cycle.
-  const shouldStartCycle = !isOpen && (period?.endDate ?? "") < (plan.next.lastPurchaseDate ?? "");
+  // A daily goal (active or scheduled) already reaches the next invoice's last purchase day.
+  const nextLastPurchase = plan.next.lastPurchaseDate ?? "";
+  const isNextCycleStarted = [period?.endDate, ...periods.map((p) => p.endDate)].some((end) => (end ?? "") >= nextLastPurchase);
+  // The invoice closed (or it is its last purchase day) and no daily goal covers the next one yet: close the cycle.
+  const isLastPurchaseDay = isOpen && plan.current.lastPurchaseDate === toISODate(new Date());
+  const shouldCloseCycle = (!isOpen || isLastPurchaseDay) && !isNextCycleStarted;
+  const cycleMonth = cycleMonthName(plan.current.purchaseStart);
 
   const heroLabel = isOpen
     ? `Livre até o fechamento (${formatShortDate(plan.current.lastPurchaseDate)})`
@@ -113,19 +119,20 @@ export function PlanHomeCard({ today, dailyLimit, fallback }: PlanHomeCardProps)
         </AppText>
       )}
 
-      {shouldStartCycle ? (
+      {shouldCloseCycle ? (
         <View style={styles.newCycle}>
           <AppText variant="caption" tone="accent">
             Novo ciclo · {formatShortDate(plan.next.purchaseStart)} a {formatShortDate(plan.next.lastPurchaseDate)}
           </AppText>
           <AppText variant="baseStrong" style={styles.gapTop}>
-            A fatura do {plan.cardName ?? "cartão"} fechou. Planeje o próximo ciclo.
+            {isLastPurchaseDay
+              ? `Hoje é o último dia de compras da fatura do ${plan.cardName ?? "cartão"}.`
+              : `A fatura do ${plan.cardName ?? "cartão"} fechou.`}
           </AppText>
           <AppText variant="body" tone="muted" style={styles.paragraph}>
-            {money(next)} livres para gastos variáveis, contando o salário de {formatShortDate(plan.next.salaryDate)}. Revise as
-            entradas e os gastos avulsos e defina a meta diária.
+            Encerre o ciclo: veja a sobra com a conta inteira e o que falta pagar, decida a mesada e defina a meta diária do próximo.
           </AppText>
-          <Button label="Começar o ciclo" onPress={openPlan} />
+          <Button label={`Encerrar ciclo de ${cycleMonth}`} onPress={() => navigation.navigate("CloseCycle")} />
         </View>
       ) : null}
 

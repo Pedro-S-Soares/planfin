@@ -202,8 +202,8 @@ query FinancialSettings($today: String) {
   }
 }
 
-query AllowancePlan($today: String) {
-  allowancePlan(today: $today) {
+query AllowancePlan($today: String, $asClosed: Boolean) {
+  allowancePlan(today: $today, asClosed: $asClosed) {
     cycleEndDate
     opensOn
     free
@@ -308,19 +308,20 @@ fragment CycleBlockFields on CycleBlock {
   invoice { label date amount }
   cardBills { label date amount }
   installments { label date amount }
-  otherCards { label date amount }
-  fixedBills { label date amount }
-  oneOffBills { label date amount }
+  otherCards { label date amount billId month isCard }
+  fixedBills { label date amount billId month isCard }
+  oneOffBills { label date amount billId month isCard }
   quotas { quotaId label date amount planned spent remaining closed leftOver }
   quotaLeftovers { label date amount }
   carry { label date amount }
+  previousPending { label date amount billId month isCard }
   result
   goalStart
   days
 }
 
-query CyclePlan($today: String) {
-  cyclePlan(today: $today) {
+query CyclePlan($today: String, $asClosed: Boolean) {
+  cyclePlan(today: $today, asClosed: $asClosed) {
     cardId
     cardName
     replacedCardName
