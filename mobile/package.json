@@ -10,7 +10,7 @@
     "build": "expo export --platform web",
     "codegen": "graphql-codegen --config codegen.ts",
     "codegen:watch": "graphql-codegen --config codegen.ts --watch",
-    "test:unit": "node -r sucrase/register --test src/modules/finance/invoice-label.test.ts src/modules/finance/allowance-breakdown.test.ts src/lib/app-version.test.ts src/modules/categories/category-picker.test.ts"
+    "test:unit": "node -r sucrase/register --test src/modules/finance/invoice-label.test.ts src/modules/finance/allowance-breakdown.test.ts src/lib/app-version.test.ts src/modules/categories/category-picker.test.ts src/modules/finance/invoice-statement.test.ts"
   },
   "dependencies": {
     "@absinthe/socket": "^0.2.1",
@@ -31,6 +31,8 @@
     "expo-secure-store": "~15.0.8",
     "expo-status-bar": "~3.0.9",
     "graphql": "^16.13.2",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "nativewind": "^4.2.3",
     "react": "19.1.0",
     "react-dom": "19.1.0",

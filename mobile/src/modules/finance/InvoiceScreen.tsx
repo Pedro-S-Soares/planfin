@@ -17,6 +17,7 @@ import { usePageTitle } from "../../hooks/usePageTitle";
 import { layout, palette, space } from "../../theme";
 import { AdjustInvoiceTotal } from "./components/AdjustInvoiceTotal";
 import { StatusPill } from "./components/StatusPill";
+import { ExportInvoicePdf } from "./components/ExportInvoicePdf";
 import { InvoiceQuotas } from "./components/InvoiceQuotas";
 import { invoiceMonthLabel } from "./invoice-label";
 import { useFinancialAccounts } from "./use-financial-accounts";
@@ -140,6 +141,13 @@ export function InvoiceScreen() {
             />
           </View>
         ) : null}
+        <ExportInvoicePdf
+          invoice={invoice}
+          card={card}
+          allEntries={allEntries}
+          filteredEntries={entries}
+          filterLabel={isFiltered ? categoryFilterLabel(categoryFilter, categories) : null}
+        />
       </Block>
 
       <InvoiceQuotas quotas={invoice.quotas ?? []} />
