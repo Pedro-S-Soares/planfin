@@ -95,6 +95,7 @@ mutation PayInvoice($cardId: ID!, $month: String!, $fromAccountId: ID!, $amount:
     status
     paid
     remaining
+    paymentId
   }
 }
 
@@ -164,15 +165,15 @@ mutation DeleteRecurringBill($id: ID!) {
   deleteRecurringBill(id: $id)
 }
 
-mutation PayBill($billId: ID!, $month: String!, $amount: String!, $date: String!) {
-  payBill(billId: $billId, month: $month, amount: $amount, date: $date) {
+mutation PayBill($billId: ID!, $month: String!, $amount: String!, $date: String!, $accountId: ID) {
+  payBill(billId: $billId, month: $month, amount: $amount, date: $date, accountId: $accountId) {
     status
     amount
   }
 }
 
-mutation UnpayBill($billId: ID!, $month: String!) {
-  unpayBill(billId: $billId, month: $month)
+mutation UnpayBill($billId: ID!, $month: String!, $reopen: Boolean) {
+  unpayBill(billId: $billId, month: $month, reopen: $reopen)
 }
 
 mutation SkipBill($billId: ID!, $month: String!, $note: String) {
@@ -287,4 +288,8 @@ mutation ReopenQuota($quotaId: ID!, $month: String!) {
     remaining
     leftOver
   }
+}
+
+mutation DeleteTransfer($id: ID!) {
+  deleteTransfer(id: $id)
 }

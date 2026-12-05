@@ -695,4 +695,135 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
              )
     end
   end
+
+  describe "other cards" do
+    # An extra card (closes 3, due 15) opened today, like Pedro's Amazon card.
+    defp amazon(ctx) do
+      {:ok, amazon} =
+        Finance.create_account(
+          ctx.group.id,
+          %{name: "Amazon", kind: "credit_card", closing_day: 3, due_day: 15},
+          @today
+        )
+
+      amazon
+    end
+
+    defp buy(ctx, account, amount, date) do
+      {:ok, _} =
+        Expenses.create_expense(ctx.group.id, ctx.user.id, %{
+          amount: Decimal.new(amount),
+          date: date,
+          account_id: account.id,
+          counts_in_budget: false,
+          today: @today
+        })
+    end
+
+    defp pay_invoice(ctx, card, month, amount) do
+      {:ok, _} =
+        Finance.create_transfer(ctx.group.id, ctx.user.id, %{
+          from_account_id: ctx.bb.id,
+          to_account_id: card.id,
+          amount: Decimal.new(amount),
+          date: @today,
+          kind: "card_payment",
+          invoice_month: Invoices.month_date(month)
+        })
+    end
+
+    defp line(items, label, date), do: Enum.find(items, &(&1.label == label and &1.date == date))
+
+    test "a one-off purchase lands in the block whose window has the invoice's due date" do
+      ctx = setup_pedro()
+      {:ok, before} = CyclePlan.build(ctx.group.id, @today)
+      amazon = amazon(ctx)
+
+      # Nov 3 is Amazon's closing day: the purchase goes on the invoice due Dec 15,
+      # paid with December's salary (the next block), not on the one due Nov 16.
+      buy(ctx, amazon, "358.15", ~D[2026-11-03])
+      {:ok, plan} = CyclePlan.build(ctx.group.id, @today)
+
+      refute line(plan.current.other_cards, "Fatura Amazon", ~D[2026-11-16])
+      assert Decimal.equal?(plan.current.result, before.current.result)
+
+      assert %{amount: amount} =
+               invoice = line(plan.next.other_cards, "Fatura Amazon", ~D[2026-12-15])
+
+      assert Decimal.equal?(amount, Decimal.new("358.15"))
+      assert invoice.card_id == amazon.id
+      assert invoice.invoice_month == {2026, 12}
+      assert invoice.purchase_start == ~D[2026-11-03]
+      assert invoice.last_purchase_date == ~D[2026-12-02]
+      assert Decimal.equal?(invoice.invoice_total, Decimal.new("358.15"))
+      assert Decimal.equal?(invoice.invoice_paid, Decimal.new("0"))
+
+      assert Decimal.equal?(
+               Decimal.sub(before.next.result, plan.next.result),
+               Decimal.new("358.15")
+             )
+    end
+
+    test "the next block counts the whole invoice: purchases, fixed bills, minus what was paid" do
+      ctx = setup_pedro()
+      {:ok, before} = CyclePlan.build(ctx.group.id, @today)
+      amazon = amazon(ctx)
+
+      buy(ctx, amazon, "300", ~D[2026-11-10])
+      # A fixed bill on the card, charged on Nov 20 (same invoice)
+      {:ok, _} =
+        Bills.create_bill(ctx.group.id, %{
+          name: "Prime",
+          amount: Decimal.new("19.90"),
+          due_day: 20,
+          account_id: amazon.id
+        })
+
+      backdate_bills(ctx.group.id, @today)
+
+      # Paid in advance in part
+      pay_invoice(ctx, amazon, {2026, 12}, "100")
+      {:ok, plan} = CyclePlan.build(ctx.group.id, @today)
+
+      invoice = line(plan.next.other_cards, "Fatura Amazon", ~D[2026-12-15])
+      # 300 − 100 + 19.90
+      assert Decimal.equal?(invoice.amount, Decimal.new("219.90"))
+      assert Decimal.equal?(invoice.invoice_total, Decimal.new("300"))
+      assert Decimal.equal?(invoice.invoice_paid, Decimal.new("100"))
+      assert Decimal.equal?(invoice.card_bills_amount, Decimal.new("19.90"))
+
+      assert Decimal.equal?(
+               Decimal.sub(before.next.result, plan.next.result),
+               Decimal.new("219.90")
+             )
+
+      # The Nubank installments are still counted once
+      assert %{amount: nubank} = line(plan.next.other_cards, "Fatura Nubank", ~D[2027-01-05])
+      assert Decimal.equal?(nubank, Decimal.new("100"))
+    end
+
+    test "an invoice paid in full leaves the plan and is listed as paid" do
+      ctx = setup_pedro()
+      amazon = amazon(ctx)
+      buy(ctx, amazon, "358.15", ~D[2026-10-27])
+
+      {:ok, owed} = CyclePlan.build(ctx.group.id, @today)
+      assert %{amount: amount} = line(owed.current.other_cards, "Fatura Amazon", ~D[2026-11-16])
+      assert Decimal.equal?(amount, Decimal.new("358.15"))
+      assert owed.current.other_cards_paid == []
+
+      pay_invoice(ctx, amazon, {2026, 11}, "358.15")
+      {:ok, plan} = CyclePlan.build(ctx.group.id, @today)
+
+      refute line(plan.current.other_cards, "Fatura Amazon", ~D[2026-11-16])
+
+      assert [%{label: "Fatura Amazon", amount: zero, invoice_paid: paid}] =
+               plan.current.other_cards_paid
+
+      assert Decimal.equal?(zero, Decimal.new("0"))
+      assert Decimal.equal?(paid, Decimal.new("358.15"))
+      # The money left the account: the result is the same
+      assert Decimal.equal?(plan.current.result, owed.current.result)
+    end
+  end
 end

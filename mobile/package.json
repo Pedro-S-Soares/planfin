@@ -10,7 +10,7 @@
     "build": "expo export --platform web",
     "codegen": "graphql-codegen --config codegen.ts",
     "codegen:watch": "graphql-codegen --config codegen.ts --watch",
-    "test:unit": "node -r sucrase/register --test src/modules/finance/invoice-label.test.ts src/modules/finance/allowance-breakdown.test.ts src/lib/app-version.test.ts src/modules/categories/category-picker.test.ts src/modules/finance/invoice-statement.test.ts src/modules/finance/close-cycle/cycle-month.test.ts"
+    "test:unit": "node -r sucrase/register --test src/modules/finance/invoice-label.test.ts src/modules/finance/allowance-breakdown.test.ts src/lib/app-version.test.ts src/modules/categories/category-picker.test.ts src/modules/finance/invoice-statement.test.ts src/modules/finance/close-cycle/cycle-month.test.ts src/modules/finance/quick-pay/pay-target.test.ts"
   },
   "dependencies": {
     "@absinthe/socket": "^0.2.1",

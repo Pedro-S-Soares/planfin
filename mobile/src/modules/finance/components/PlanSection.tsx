@@ -5,8 +5,12 @@ import { formatMoney, formatShortDate, toNumber } from "../format";
 import { palette } from "../../../theme";
 import { Text } from "../../../components/ui/Text";
 import { Icon } from "../../../components/ui/Icon";
+import { QuickPayLine } from "../quick-pay/QuickPayLine";
+import { RecentlyPaid } from "../quick-pay/RecentlyPaid";
+import type { PayableLine } from "../quick-pay/types";
 
-export type PlanLine = { label?: string | null; date?: string | null; amount?: string | null };
+/** A line of the plan; bills and other cards' invoices carry what is needed to pay them. */
+export type PlanLine = PayableLine;
 
 type PlanSectionProps = {
   /** "info": a detail of the line above, already counted there (no sign, muted). */
@@ -17,10 +21,12 @@ type PlanSectionProps = {
   emptyText?: string;
   /** Single-item line: no "(1) ▾" and no expansion. */
   hideCount?: boolean;
+  /** Lines still to pay get a quick "pagar"; payments made here show under it with "desfazer". */
+  paySection?: string;
 };
 
 /** One line of the plan; expands to show what makes it up. */
-export function PlanSection({ sign, title, items, emptyText, hideCount }: PlanSectionProps) {
+export function PlanSection({ sign, title, items, emptyText, hideCount, paySection }: PlanSectionProps) {
   const { currency } = useCurrency();
   const [open, setOpen] = useState(false);
   const total = items.reduce((acc, i) => acc + toNumber(i.amount), 0);
@@ -51,7 +57,10 @@ export function PlanSection({ sign, title, items, emptyText, hideCount }: PlanSe
                 .replace(/^\+/, "+ ")}
         </Text>
       </TouchableOpacity>
-      {open
+      {open && paySection
+        ? items.map((i, idx) => <QuickPayLine key={`${i.label}-${i.date}-${idx}`} line={i} section={paySection} />)
+        : null}
+      {open && !paySection
         ? items.map((i, idx) => (
             <View key={`${i.label}-${i.date}-${idx}`} style={{ flexDirection: "row", justifyContent: "space-between", paddingTop: 4, paddingLeft: 10 }}>
               <Text style={{ fontSize: 12, color: palette.muted }}>
@@ -61,6 +70,7 @@ export function PlanSection({ sign, title, items, emptyText, hideCount }: PlanSe
             </View>
           ))
         : null}
+      {paySection ? <RecentlyPaid section={paySection} /> : null}
     </View>
   );
 }
