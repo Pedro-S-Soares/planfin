@@ -101,6 +101,24 @@ defmodule PlanfinBackend.Finance.CardBillChargeTest do
              Bills.pay(ctx.group.id, ctx.user.id, b, {2026, 10}, Decimal.new("1"), ~D[2026-10-03])
   end
 
+  test "undoing a payment just made with reopen brings the month back to pending" do
+    ctx = setup_group()
+
+    b =
+      bill(
+        ctx,
+        %{name: "Spotify", amount: Decimal.new("21.90"), due_day: 20, account_id: ctx.card.id},
+        ~N[2026-10-01 00:00:00]
+      )
+
+    {:ok, %{status: "paid"}} =
+      Bills.pay(ctx.group.id, ctx.user.id, b, {2026, 10}, Decimal.new("21.90"), ~D[2026-10-03])
+
+    :ok = Bills.unpay(ctx.group.id, b, {2026, 10}, reopen: true)
+    assert charges(ctx.card) == []
+    assert hd(Bills.occurrences(ctx.group.id, {2026, 10}, ~D[2026-10-03])).status == "pending"
+  end
+
   test "deleting the charge from the history also skips the month" do
     ctx = setup_group()
 

@@ -397,7 +397,9 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
          {:ok, month} <- parse_month(args.month),
          {:ok, amount} <- parse_decimal(args.amount),
          {:ok, date} <- parse_date(args.date),
-         {:ok, occurrence} <- Bills.pay(group.id, user.id, bill, month, amount, date) do
+         {:ok, account_id} <- optional_account_id(group.id, args[:account_id]),
+         {:ok, occurrence} <-
+           Bills.pay(group.id, user.id, bill, month, amount, date, account_id: account_id) do
       {:ok, format_occurrence(occurrence)}
     else
       {:error, %Ecto.Changeset{} = cs} ->
@@ -424,7 +426,7 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
   def unpay_bill(_parent, args, %{context: %{current_group: group}}) do
     with {:ok, bill} <- fetch_bill(group.id, args.bill_id),
          {:ok, month} <- parse_month(args.month) do
-      case Bills.unpay(group.id, bill, month) do
+      case Bills.unpay(group.id, bill, month, reopen: args[:reopen] == true) do
         :ok -> {:ok, true}
         {:error, :not_found} -> {:error, "This month is not paid"}
       end
@@ -577,7 +579,7 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
          {:ok, month} <- parse_month(args.month),
          {:ok, amount} <- parse_decimal(args.amount),
          {:ok, date} <- parse_date(args.date),
-         {:ok, _transfer} <-
+         {:ok, transfer} <-
            Finance.create_transfer(group.id, user.id, %{
              from_account_id: args.from_account_id,
              to_account_id: card.id,
@@ -586,7 +588,11 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
              kind: "card_payment",
              invoice_month: Invoices.month_date(month)
            }) do
-      {:ok, card |> Invoices.build(month, date, with_entries: true) |> format_invoice()}
+      {:ok,
+       card
+       |> Invoices.build(month, date, with_entries: true)
+       |> format_invoice()
+       |> Map.put(:payment_id, transfer.id)}
     else
       {:error, %Ecto.Changeset{} = cs} -> {:error, Budget.format_errors(cs)}
       {:error, :not_found} -> {:error, "Account not found"}
@@ -728,7 +734,19 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
         amount: Decimal.to_string(i.amount),
         bill_id: Map.get(i, :bill_id),
         month: i |> Map.get(:month) |> then(&(&1 && Invoices.format_month(&1))),
-        is_card: Map.get(i, :card?)
+        is_card: Map.get(i, :card?),
+        status: Map.get(i, :status),
+        account_id: Map.get(i, :account_id),
+        card_id: Map.get(i, :card_id),
+        card_name: Map.get(i, :card_name),
+        invoice_month: i |> Map.get(:invoice_month) |> then(&(&1 && Invoices.format_month(&1))),
+        purchase_start: i |> Map.get(:purchase_start) |> then(&(&1 && Date.to_iso8601(&1))),
+        last_purchase_date:
+          i |> Map.get(:last_purchase_date) |> then(&(&1 && Date.to_iso8601(&1))),
+        invoice_total: i |> Map.get(:invoice_total) |> then(&(&1 && Decimal.to_string(&1))),
+        invoice_paid: i |> Map.get(:invoice_paid) |> then(&(&1 && Decimal.to_string(&1))),
+        card_bills_amount:
+          i |> Map.get(:card_bills_amount) |> then(&(&1 && Decimal.to_string(&1)))
       }
     end
 
@@ -765,6 +783,7 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
       card_bills: items.(b.card_bills),
       installments: items.(b.installments),
       other_cards: items.(b.other_cards),
+      other_cards_paid: items.(Map.get(b, :other_cards_paid, [])),
       fixed_bills: items.(b.fixed_bills),
       one_off_bills: items.(b.one_off_bills),
       quotas:
@@ -1074,6 +1093,12 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
       {:ok, account} -> {:ok, account}
       {:error, :not_found} -> {:error, "Account not found"}
     end
+  end
+
+  defp optional_account_id(_group_id, nil), do: {:ok, nil}
+
+  defp optional_account_id(group_id, id) do
+    with {:ok, account} <- fetch_account(group_id, id), do: {:ok, account.id}
   end
 
   defp fetch_bill(group_id, id) do

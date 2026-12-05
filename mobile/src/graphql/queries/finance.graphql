@@ -308,13 +308,14 @@ fragment CycleBlockFields on CycleBlock {
   invoice { label date amount }
   cardBills { label date amount }
   installments { label date amount }
-  otherCards { label date amount billId month isCard }
-  fixedBills { label date amount billId month isCard }
-  oneOffBills { label date amount billId month isCard }
+  otherCards { label date amount cardId cardName invoiceMonth purchaseStart lastPurchaseDate invoiceTotal invoicePaid cardBillsAmount }
+  otherCardsPaid { label date amount cardId cardName invoiceMonth purchaseStart lastPurchaseDate invoiceTotal invoicePaid cardBillsAmount }
+  fixedBills { label date amount billId month isCard status accountId }
+  oneOffBills { label date amount billId month isCard status accountId }
   quotas { quotaId label date amount planned spent remaining closed leftOver }
   quotaLeftovers { label date amount }
   carry { label date amount }
-  previousPending { label date amount billId month isCard }
+  previousPending { label date amount billId month isCard status accountId cardId cardName invoiceMonth purchaseStart lastPurchaseDate invoiceTotal invoicePaid cardBillsAmount }
   result
   goalStart
   days

@@ -117,7 +117,7 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypesTest do
         """
         mutation($card: ID!, $from: ID!) {
           payInvoice(cardId: $card, month: "2026-10", fromAccountId: $from, amount: "100.00", date: "2026-10-14") {
-            status paid remaining entries { id }
+            status paid remaining entries { id } paymentId
           }
         }
         """,
@@ -130,6 +130,26 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypesTest do
     resp = gql(conn, "query { financialAccounts(today: \"2026-10-14\") { kind balance } }")
     checking_now = Enum.find(resp["data"]["financialAccounts"], &(&1["kind"] == "checking"))
     assert checking_now["balance"] == "1400.00"
+
+    # The payment just made can be undone ("desfazer")
+    assert %{"paymentId" => payment_id} = resp_pay_invoice(conn, card, checking)
+    assert is_binary(payment_id)
+
+    assert gql(conn, "mutation { deleteTransfer(id: \"#{payment_id}\") }")["data"][
+             "deleteTransfer"
+           ]
+  end
+
+  defp resp_pay_invoice(conn, card, checking) do
+    gql(
+      conn,
+      """
+      mutation($card: ID!, $from: ID!) {
+        payInvoice(cardId: $card, month: "2026-11", fromAccountId: $from, amount: "10.00", date: "2026-10-14") { paymentId }
+      }
+      """,
+      %{card: card["id"], from: checking["id"]}
+    )["data"]["payInvoice"]
   end
 
   test "installmentsDue lists the installments of each card's invoice due in the month", %{
@@ -282,6 +302,35 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypesTest do
       """)
 
     assert resp["data"]["unpayBill"] == true
+
+    # Paid from another account than the bill's (quick pay on the plan)
+    %{"data" => %{"createFinancialAccount" => other}} =
+      gql(conn, @create, %{
+        name: "Nubank conta",
+        kind: "checking",
+        balance: "500.00",
+        today: @today
+      })
+
+    resp =
+      gql(
+        conn,
+        """
+        mutation($bill: ID!, $account: ID!) {
+          payBill(billId: $bill, month: "#{month}", amount: "1000.00", date: "#{Date.utc_today()}", accountId: $account) { status expenseId }
+        }
+        """,
+        %{bill: bill["id"], account: other["id"]}
+      )
+
+    assert %{"status" => "paid", "expenseId" => expense_id} = resp["data"]["payBill"]
+
+    assert PlanfinBackend.Repo.get!(PlanfinBackend.Expenses.Expense, expense_id).account_id ==
+             other["id"]
+
+    assert gql(conn, """
+           mutation { unpayBill(billId: "#{bill["id"]}", month: "#{month}", reopen: true) }
+           """)["data"]["unpayBill"]
 
     resp = gql(conn, "mutation { deleteRecurringBill(id: \"#{bill["id"]}\") }")
     assert resp["data"]["deleteRecurringBill"] == true

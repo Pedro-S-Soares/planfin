@@ -380,12 +380,23 @@ defmodule PlanfinBackend.Finance.Bills do
 
   @doc """
   Pays the bill's occurrence of `month`: records an entry outside the budget on
-  the bill's account (or card) and links it. Returns `{:ok, occurrence}`.
+  the bill's account (or card) and links it. `account_id:` pays it from
+  another account. Returns `{:ok, occurrence}`.
   """
-  def pay(_group_id, _user_id, %RecurringBill{kind: "quota"}, _month, _amount, _date),
+  def pay(group_id, user_id, bill, month, amount, date, opts \\ [])
+
+  def pay(_group_id, _user_id, %RecurringBill{kind: "quota"}, _month, _amount, _date, _opts),
     do: {:error, :quota_not_payable}
 
-  def pay(group_id, user_id, %RecurringBill{} = bill, month, %Decimal{} = amount, %Date{} = date) do
+  def pay(
+        group_id,
+        user_id,
+        %RecurringBill{} = bill,
+        month,
+        %Decimal{} = amount,
+        %Date{} = date,
+        opts
+      ) do
     month_date = Date.new!(elem(month, 0), elem(month, 1), 1)
 
     Repo.transaction(fn ->
@@ -398,7 +409,7 @@ defmodule PlanfinBackend.Finance.Bills do
                date: date,
                type: if(bill.direction == "income", do: "income", else: "expense"),
                note: bill.name,
-               account_id: bill.account_id,
+               account_id: Keyword.get(opts, :account_id) || bill.account_id,
                subcategory_id: bill.subcategory_id,
                counts_in_budget: false,
                source: if(is_nil(bill.once_month), do: "bill", else: "one_off_bill")
@@ -470,9 +481,10 @@ defmodule PlanfinBackend.Finance.Bills do
 
   @doc """
   Undoes the payment of `month`, deleting the entry it created. For a card bill
-  the month becomes `skipped`, so the automatic charge does not come back.
+  the month becomes `skipped`, so the automatic charge does not come back,
+  unless `reopen: true` (undoing a payment just made: it is pending again).
   """
-  def unpay(group_id, %RecurringBill{} = bill, month) do
+  def unpay(group_id, %RecurringBill{} = bill, month, opts \\ []) do
     month_date = Date.new!(elem(month, 0), elem(month, 1), 1)
 
     case Repo.get_by(BillPayment, bill_id: bill.id, month: month_date, group_id: group_id) do
@@ -484,7 +496,9 @@ defmodule PlanfinBackend.Finance.Bills do
 
       payment ->
         Repo.transaction(fn ->
-          unless card?(Repo.preload(bill, :account)), do: Repo.delete!(payment)
+          if Keyword.get(opts, :reopen, false) or not card?(Repo.preload(bill, :account)),
+            do: Repo.delete!(payment)
+
           {:ok, _} = Expenses.delete_expense(group_id, payment.expense_id)
         end)
 

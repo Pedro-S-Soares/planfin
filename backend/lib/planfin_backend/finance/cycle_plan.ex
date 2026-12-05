@@ -28,7 +28,8 @@ defmodule PlanfinBackend.Finance.CyclePlan do
       − fixas do cartão lançadas no ciclo
       − cotas da fatura, pelo valor cheio (fechada: pelo que foi gasto)
       − parcelas que caem na fatura
-      − faturas dos outros cartões que vencem na janela
+      − faturas dos outros cartões que vencem na janela (o que já está nelas,
+        compras à vista e parcelas, menos o que já foi pago, mais as fixas)
       − fixas e avulsos no boleto da janela
       = livre para gastos variáveis no ciclo
 
@@ -195,6 +196,7 @@ defmodule PlanfinBackend.Finance.CyclePlan do
       installments: [],
       other_cards:
         Enum.flat_map(ctx.other_cards, &other_card_items(ctx, &1, today, dates.window_end, :owed)),
+      other_cards_paid: other_cards_paid(ctx, today, dates.window_end),
       fixed_bills:
         pending |> Enum.filter(&(boleto?(&1) and not one_off?(&1))) |> Enum.map(&item/1),
       one_off_bills:
@@ -282,6 +284,7 @@ defmodule PlanfinBackend.Finance.CyclePlan do
           ctx.other_cards,
           &other_card_items(ctx, &1, from, dates.window_end, :planned)
         ),
+      other_cards_paid: other_cards_paid(ctx, from, dates.window_end),
       fixed_bills:
         in_window |> Enum.filter(&(boleto?(&1) and not one_off?(&1))) |> Enum.map(&planned_item/1),
       one_off_bills:
@@ -540,52 +543,70 @@ defmodule PlanfinBackend.Finance.CyclePlan do
 
   # ---- Other cards ----
 
-  # Invoices of another card due in the window. `:owed` (current block): what
-  # is still unpaid of each invoice plus its fixed bills not yet charged.
-  # `:planned` (next block): its installments plus its fixed bills.
-  defp other_card_items(ctx, card, from, to, mode) do
+  # The invoices of the other cards due in the block's window, from the money
+  # point of view: what is on the invoice so far (purchases, installments,
+  # refunds) minus what was already paid, plus its fixed bills not charged yet.
+  # The current block (`:owed`) takes every invoice due until its window end,
+  # overdue ones included; the next one (`:planned`) those due from its start.
+  # An invoice already paid in full leaves the plan (`other_cards`) and is
+  # listed apart (`other_cards_paid`) so the card can still be found.
+  defp other_card_invoices(ctx, card, from, to, mode) do
     current = Invoices.current_month(card, ctx.today)
 
     for offset <- -2..3,
         month = Calendar.add_months(current, offset),
         due = Invoices.due_date(card, month),
         mode == :owed or Date.compare(due, from) != :lt,
-        Date.compare(due, to) != :gt,
-        amount = other_card_amount(ctx, card, month, mode),
-        Decimal.compare(amount, 0) == :gt do
-      %{label: "Fatura #{card.name}", date: due, amount: amount}
+        Date.compare(due, to) != :gt do
+      other_card_invoice(ctx, card, month)
     end
   end
 
-  defp other_card_amount(ctx, card, month, mode) do
+  defp other_card_items(ctx, card, from, to, mode) do
+    ctx
+    |> other_card_invoices(card, from, to, mode)
+    |> Enum.filter(&(Decimal.compare(&1.amount, 0) == :gt))
+  end
+
+  # Paid invoices due in the window (from today on in the current block: an
+  # old paid invoice says nothing about this cycle).
+  defp other_cards_paid(ctx, from, to) do
+    ctx.other_cards
+    |> Enum.flat_map(&other_card_invoices(ctx, &1, from, to, :planned))
+    |> Enum.filter(fn i ->
+      Decimal.compare(i.amount, 0) != :gt and Decimal.compare(i.invoice_paid, 0) == :gt
+    end)
+    |> sort_by_date()
+  end
+
+  defp other_card_invoice(ctx, card, month) do
     start = Invoices.start_date(card, month)
     last_day = Date.add(Invoices.closing_date(card, month), -1)
+    invoice = Invoices.build(card, month, ctx.today)
 
+    # A paid bill is an entry on the card, already in the invoice total.
     bills =
       ctx.group_id
       |> occurrences_between(months_between(start, last_day), ctx.today)
       |> Enum.filter(fn occ ->
         occ.bill.account_id == card.id and occ.bill.direction == "expense" and
-          in_range?(occ.due_date, start, last_day) and
-          if(mode == :owed,
-            do: occ.status in ["pending", "overdue"],
-            else: occ.status != "skipped"
-          )
+          occ.status in ["pending", "overdue"] and in_range?(occ.due_date, start, last_day)
       end)
-      |> Enum.map(if(mode == :owed, do: &item/1, else: &planned_item/1))
       |> sum()
 
-    base =
-      case mode do
-        :owed ->
-          invoice = Invoices.build(card, month, ctx.today)
-          if invoice.status in ["paid", "empty"], do: zero(), else: invoice.remaining
-
-        :planned ->
-          installment_sum(card, month)
-      end
-
-    Decimal.add(base, bills)
+    %{
+      label: "Fatura #{card.name}",
+      date: invoice.due_date,
+      amount: Decimal.add(invoice.remaining, bills),
+      card_id: card.id,
+      card_name: card.name,
+      invoice_month: month,
+      purchase_start: start,
+      last_purchase_date: last_day,
+      invoice_total: invoice.total,
+      invoice_paid: invoice.paid,
+      card_bills_amount: bills
+    }
   end
 
   # ---- Spending quotas of the cycle card ----
@@ -699,7 +720,9 @@ defmodule PlanfinBackend.Finance.CyclePlan do
       amount: occ.amount,
       bill_id: occ.bill.id,
       month: occ.month,
-      card?: occ.bill.account.kind == "credit_card"
+      card?: occ.bill.account.kind == "credit_card",
+      status: occ.status,
+      account_id: occ.bill.account_id
     }
 
   # A running quota is planned at its full value, whatever was already spent.

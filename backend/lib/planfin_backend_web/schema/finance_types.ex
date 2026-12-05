@@ -41,6 +41,9 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     field :entries, list_of(:expense)
     @desc "Spending quotas of this card for this invoice"
     field :quotas, list_of(:quota_status)
+
+    @desc "payInvoice only: the payment just recorded (a transfer), to undo it with deleteTransfer"
+    field :payment_id, :id
   end
 
   @desc "A spending quota in one invoice (card) or month: planned, spent, left"
@@ -300,7 +303,10 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     field :invoice, :plan_item
     field :card_bills, list_of(:plan_item)
     field :installments, list_of(:plan_item)
+    @desc "Invoices of the other cards due in the window, by what is still to pay"
     field :other_cards, list_of(:plan_item)
+    @desc "Invoices of the other cards due in the window already paid in full (out of the plan)"
+    field :other_cards_paid, list_of(:plan_item)
     field :fixed_bills, list_of(:plan_item)
     @desc "One-off expenses, on accounts and on the cycle card"
     field :one_off_bills, list_of(:plan_item)
@@ -359,6 +365,26 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     @desc "YYYY-MM of the bill occurrence"
     field :month, :string
     field :is_card, :boolean
+
+    @desc "Bill line: pending | overdue | paid | before_start (only pending and overdue are still to pay)"
+    field :status, :string
+    @desc "Bill line: account the bill is paid from"
+    field :account_id, :id
+    @desc "Other card invoice line: the card"
+    field :card_id, :id
+    field :card_name, :string
+    @desc "Other card invoice line: YYYY-MM of the invoice"
+    field :invoice_month, :string
+    @desc "Other card invoice line: first and last purchase day of the invoice"
+    field :purchase_start, :string
+    field :last_purchase_date, :string
+
+    @desc "Other card invoice line: entries on the invoice so far (purchases, installments, refunds)"
+    field :invoice_total, :string
+    @desc "Other card invoice line: already paid"
+    field :invoice_paid, :string
+    @desc "Other card invoice line: fixed bills of the card still to be charged on it"
+    field :card_bills_amount, :string
   end
 
   @desc "A quota line of the plan: amount counted in the plan, and the quota's numbers"
@@ -639,12 +665,18 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
       arg(:month, non_null(:string))
       arg(:amount, non_null(:string))
       arg(:date, non_null(:string))
+      @desc "Account the payment leaves from (default: the bill's account)"
+      arg(:account_id, :id)
       resolve(&Finance.pay_bill/3)
     end
 
     field :unpay_bill, :boolean do
       arg(:bill_id, non_null(:id))
       arg(:month, non_null(:string))
+
+      @desc "Back to pending even for a card bill (otherwise it stays skipped, so it is not charged again)"
+      arg(:reopen, :boolean)
+
       resolve(&Finance.unpay_bill/3)
     end
 

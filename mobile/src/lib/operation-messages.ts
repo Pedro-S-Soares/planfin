@@ -32,6 +32,7 @@ const SUCCESS: Record<string, SuccessMessage> = {
   SetAccountBalance: "Saldo ajustado",
   CreateTransfer: "Transferência registrada",
   PayInvoice: "Pagamento da fatura registrado",
+  DeleteTransfer: "Pagamento desfeito",
   AssignEntriesToAccount: (_v, data) => {
     const count = data?.assignEntriesToAccount;
     if (typeof count !== "number") return "Lançamentos movidos";
