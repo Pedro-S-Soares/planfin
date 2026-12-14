@@ -32,7 +32,11 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
 
     with {:ok, card} <- fetch_card(group.id, card_id) do
       past = args |> Map.get(:past, 3) |> max(0) |> min(24)
-      {:ok, card |> Invoices.list(today(args), past) |> Enum.map(&format_invoice/1)}
+
+      {:ok,
+       card
+       |> Invoices.list(today(args), past)
+       |> Enum.map(&(&1 |> Invoices.with_payments(card) |> format_invoice()))}
     end
   end
 
@@ -54,6 +58,7 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
       {:ok,
        card
        |> Invoices.build(month, today(args), with_entries: true)
+       |> Invoices.with_payments(card)
        |> format_invoice()
        |> Map.put(:quotas, quotas)}
     end
@@ -565,6 +570,27 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
 
   def create_transfer(_parent, _args, context), do: access_error(context)
 
+  def update_invoice_payment(_parent, args, %{context: %{current_group: group}}) do
+    with {:ok, month} <- parse_month(args.month),
+         {:ok, amount} <- parse_decimal(args.amount),
+         {:ok, date} <- parse_date(args.date),
+         {:ok, transfer} <-
+           Finance.update_card_payment(group.id, args.id, %{
+             from_account_id: args.from_account_id,
+             amount: amount,
+             date: date,
+             invoice_month: Invoices.month_date(month)
+           }) do
+      {:ok, transfer |> PlanfinBackend.Repo.preload(:from_account) |> format_payment()}
+    else
+      {:error, %Ecto.Changeset{} = cs} -> {:error, Budget.format_errors(cs)}
+      {:error, :not_found} -> {:error, "Payment not found"}
+      {:error, msg} -> {:error, msg}
+    end
+  end
+
+  def update_invoice_payment(_parent, _args, context), do: access_error(context)
+
   def delete_transfer(_parent, %{id: id}, %{context: %{current_group: group}}) do
     case Finance.delete_transfer(group.id, id) do
       {:ok, _} -> {:ok, true}
@@ -1060,7 +1086,24 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
         case Map.get(invoice, :entries) do
           nil -> nil
           entries -> Enum.map(entries, &Budget.format_expense/1)
+        end,
+      payments:
+        case Map.get(invoice, :payments) do
+          nil -> nil
+          payments -> Enum.map(payments, &format_payment/1)
         end
+    }
+  end
+
+  defp format_payment(t) do
+    %{
+      id: t.id,
+      amount: Decimal.to_string(t.amount),
+      date: Date.to_iso8601(t.date),
+      from_account_id: t.from_account_id,
+      from_account_name: t.from_account && t.from_account.name,
+      invoice_month:
+        t.invoice_month && Invoices.format_month({t.invoice_month.year, t.invoice_month.month})
     }
   end
 

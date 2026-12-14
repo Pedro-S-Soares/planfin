@@ -1,5 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { AppStackParamList } from "../../../../App";
 import { CurrencyInput } from "../../../components/CurrencyInput";
 import { DatePickerField } from "../../../components/DatePickerField";
 import { Button } from "../../../components/ui/Button";
@@ -36,6 +39,7 @@ export function QuickPayLine({ line, section, detail, dateLabel }: QuickPayLineP
   const target = quickPay ? payTargetOf(line) : null;
   const [isOpen, setIsOpen] = useState(false);
   const actionLabel = target?.kind === "bill" && target.isCard ? "lançar" : "pagar";
+  const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
 
   return (
     <View style={{ paddingTop: 4, paddingLeft: 10 }}>
@@ -44,6 +48,24 @@ export function QuickPayLine({ line, section, detail, dateLabel }: QuickPayLineP
           {line.label} · {dateLabel ? `${dateLabel} ` : ""}
           {formatShortDate(line.date)}
         </Text>
+        {target?.kind === "bill" && !isOpen ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Pular ${line.label} de ${formatShortDate(line.date)}`}
+            hitSlop={8}
+            onPress={() =>
+              navigation.navigate("SkipBill", {
+                billId: target.billId,
+                month: target.month,
+                name: line.label ?? "",
+                isCard: target.isCard,
+                dueDate: line.date,
+              })
+            }
+          >
+            <Text style={{ fontSize: 12, fontWeight: "700", color: palette.muted }}>pular</Text>
+          </Pressable>
+        ) : null}
         {target && !isOpen ? (
           <Pressable accessibilityRole="button" accessibilityLabel={`Pagar ${line.label}`} onPress={() => setIsOpen(true)} hitSlop={8}>
             <Text style={{ fontSize: 12, fontWeight: "700", color: palette.accent }}>{actionLabel}</Text>

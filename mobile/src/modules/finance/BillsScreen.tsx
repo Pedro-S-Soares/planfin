@@ -205,7 +205,7 @@ export function BillsScreen() {
                     leftOver: toNumber(o.quotaLeftOver),
                   });
                 }}
-                onSkip={() => navigation.navigate("SkipBill", { billId, month, name: bill.name ?? "", isCard })}
+                onSkip={() => navigation.navigate("SkipBill", { billId, month, name: bill.name ?? "", isCard, dueDate: o.dueDate })}
                 onUnskip={() => unskipBill({ variables: { billId, month } })}
                 onUndo={() =>
                   confirm(

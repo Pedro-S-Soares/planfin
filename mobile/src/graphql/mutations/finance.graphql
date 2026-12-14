@@ -293,3 +293,13 @@ mutation ReopenQuota($quotaId: ID!, $month: String!) {
 mutation DeleteTransfer($id: ID!) {
   deleteTransfer(id: $id)
 }
+
+mutation UpdateInvoicePayment($id: ID!, $month: String!, $fromAccountId: ID!, $amount: String!, $date: String!) {
+  updateInvoicePayment(id: $id, month: $month, fromAccountId: $fromAccountId, amount: $amount, date: $date) {
+    id
+    amount
+    date
+    fromAccountId
+    invoiceMonth
+  }
+}

@@ -8,6 +8,7 @@ import { formatMoney, formatShortDate, isInvoiceStatus, toNumber } from "../form
 import { invoiceMonthLabel } from "../invoice-label";
 import type { FinancialAccount } from "../use-financial-accounts";
 import { StatusPill } from "./StatusPill";
+import { InvoicePayments } from "./InvoicePayments";
 import { palette, radius } from "../../../theme";
 import { Text } from "../../../components/ui/Text";
 import { Icon } from "../../../components/ui/Icon";
@@ -75,6 +76,7 @@ export function CardSummary({ card, onOpen, onOpenInvoice, onPay }: CardSummaryP
                 <Text style={{ fontSize: 12, color: palette.muted }}>Vence {formatShortDate(toPay.dueDate)}</Text>
                 <Button label="Pagar" size="sm" isFullWidth={false} onPress={() => onPay(toPay.month ?? "", toPay.remaining ?? "0")} />
               </View>
+              <InvoicePayments cardId={card.id} month={toPay.month ?? ""} payments={toPay.payments} />
             </View>
           ) : null}
           {current ? (
@@ -98,6 +100,7 @@ export function CardSummary({ card, onOpen, onOpenInvoice, onPay }: CardSummaryP
               ) : null}
             </TouchableOpacity>
           ) : null}
+          {current ? <InvoicePayments cardId={card.id} month={current.month ?? ""} payments={current.payments} /> : null}
           {current && toNumber(current.remaining) > 0 ? (
             <TouchableOpacity
               onPress={() => onPay(current.month ?? "", current.remaining ?? "0")}

@@ -7,10 +7,13 @@ defmodule PlanfinBackendWeb.Plugs.RateLimit do
 
   def init(opts), do: opts
 
+  # Requests per minute per IP; the tests share one IP, so they raise it.
+  defp limit, do: Application.get_env(:planfin_backend, :graphql_rate_limit, 120)
+
   def call(conn, _opts) do
     ip = conn |> remote_ip() |> :inet.ntoa() |> to_string()
 
-    case PlanfinBackend.RateLimit.check({:graphql_global, ip}, 120, :timer.minutes(1)) do
+    case PlanfinBackend.RateLimit.check({:graphql_global, ip}, limit(), :timer.minutes(1)) do
       {:allow, _} ->
         conn
 

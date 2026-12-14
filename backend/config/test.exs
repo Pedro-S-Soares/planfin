@@ -46,3 +46,6 @@ config :phoenix_live_view,
 # Sort query params output of verified routes for robust url comparisons
 config :phoenix,
   sort_verified_routes_query_params: true
+
+# The whole suite calls the API from one IP: the per-minute limit would make it flaky.
+config :planfin_backend, :graphql_rate_limit, 1_000_000

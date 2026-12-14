@@ -19,6 +19,7 @@ import { AdjustInvoiceTotal } from "./components/AdjustInvoiceTotal";
 import { StatusPill } from "./components/StatusPill";
 import { ExportInvoicePdf } from "./components/ExportInvoicePdf";
 import { InvoiceQuotas } from "./components/InvoiceQuotas";
+import { InvoicePayments } from "./components/InvoicePayments";
 import { invoiceMonthLabel } from "./invoice-label";
 import { useFinancialAccounts } from "./use-financial-accounts";
 import { groupInvoiceByDay } from "./invoice-days";
@@ -122,6 +123,12 @@ export function InvoiceScreen() {
             <MoneyText amount={invoice.remaining} variant="label" />
           </View>
         ) : null}
+        {toNumber(invoice.paid) - toNumber(invoice.total) > 0.005 && toNumber(invoice.total) > 0 ? (
+          <AppText variant="caption" tone="danger" style={styles.overpaid}>
+            Pago a mais que a fatura. Se algum pagamento é de outra fatura, toque em Editar e troque a fatura dele.
+          </AppText>
+        ) : null}
+        <InvoicePayments cardId={params.cardId} month={invoice.month ?? params.month} payments={invoice.payments} />
         {invoice.status !== "paid" ? (
           <AdjustInvoiceTotal cardId={params.cardId} month={params.month} currentTotal={invoice.total} />
         ) : null}
@@ -243,6 +250,9 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     alignItems: "baseline",
     gap: space.xs,
+    marginTop: space.sm,
+  },
+  overpaid: {
     marginTop: space.sm,
   },
   pay: {

@@ -281,6 +281,25 @@ defmodule PlanfinBackend.Finance do
     |> Repo.all()
   end
 
+  @doc """
+  Edits a card payment: amount, date, paying account and the invoice month it
+  pays. Only `card_payment` transfers; the card itself does not change.
+  """
+  def update_card_payment(group_id, transfer_id, attrs) do
+    with %Transfer{kind: "card_payment"} = transfer <-
+           Repo.get_by(Transfer, id: transfer_id, group_id: group_id),
+         {:ok, _from} <-
+           get_account(group_id, Map.get(attrs, :from_account_id, transfer.from_account_id)) do
+      transfer
+      |> Transfer.changeset(Map.take(attrs, [:amount, :date, :from_account_id, :invoice_month]))
+      |> Repo.update()
+    else
+      nil -> {:error, :not_found}
+      %Transfer{} -> {:error, :not_found}
+      error -> error
+    end
+  end
+
   def delete_transfer(group_id, transfer_id) do
     case Repo.get_by(Transfer, id: transfer_id, group_id: group_id) do
       nil -> {:error, :not_found}

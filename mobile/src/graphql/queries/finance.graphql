@@ -31,6 +31,7 @@ query Invoices($cardId: ID!, $today: String, $past: Int) {
     paid
     remaining
     status
+    payments { id amount date fromAccountId fromAccountName invoiceMonth }
   }
 }
 
@@ -45,6 +46,7 @@ query Invoice($cardId: ID!, $month: String!, $today: String) {
     paid
     remaining
     status
+    payments { id amount date fromAccountId fromAccountName invoiceMonth }
     quotas { quotaId name month planned spent remaining excess closed leftOver startsOn endsOn }
     entries {
       id
@@ -306,7 +308,7 @@ fragment CycleBlockFields on CycleBlock {
   benefits { label date amount }
   vouchers { accountId label balance credits { label date amount } total spent until }
   invoice { label date amount }
-  cardBills { label date amount }
+  cardBills { label date amount billId month isCard status accountId }
   installments { label date amount }
   otherCards { label date amount cardId cardName invoiceMonth purchaseStart lastPurchaseDate invoiceTotal invoicePaid cardBillsAmount }
   otherCardsPaid { label date amount cardId cardName invoiceMonth purchaseStart lastPurchaseDate invoiceTotal invoicePaid cardBillsAmount }
