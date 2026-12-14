@@ -48,6 +48,7 @@ import { BillFormScreen } from "./src/modules/finance/BillFormScreen";
 import { PayBillScreen } from "./src/modules/finance/PayBillScreen";
 import { CloseCycleScreen } from "./src/modules/finance/close-cycle/CloseCycleScreen";
 import { SkipBillScreen } from "./src/modules/finance/SkipBillScreen";
+import { EditInvoicePaymentScreen } from "./src/modules/finance/EditInvoicePaymentScreen";
 import { SalarySettingsScreen } from "./src/modules/finance/SalarySettingsScreen";
 import { MonthPlanScreen } from "./src/modules/finance/MonthPlanScreen";
 import type { AccountKind } from "./src/modules/finance/format";
@@ -98,7 +99,15 @@ export type AppStackParamList = {
     /** Card of the bill, to name its invoice by the due month. */
     cardId?: string;
   };
-  SkipBill: { billId: string; month: string; name: string; isCard: boolean };
+  SkipBill: { billId: string; month: string; name: string; isCard: boolean; dueDate?: string | null };
+  EditInvoicePayment: {
+    cardId: string;
+    paymentId: string;
+    month: string;
+    amount: string;
+    date: string;
+    fromAccountId: string | null;
+  };
   SalarySettings: undefined;
   MonthPlan: undefined;
   CloseCycle: undefined;
@@ -143,6 +152,7 @@ const TransferSheet = sheetScreen(TransferScreen, "Transferir");
 const BillFormSheet = sheetScreen(BillFormScreen, "Item planejado");
 const PayBillSheet = sheetScreen(PayBillScreen, "Registrar pagamento");
 const SkipBillSheet = sheetScreen(SkipBillScreen, "Pular despesa fixa");
+const EditInvoicePaymentSheet = sheetScreen(EditInvoicePaymentScreen, "Editar pagamento");
 const EditPeriodSheet = sheetScreen(EditPeriodScreen, "Editar período");
 const CreatePeriodSheet = sheetScreen(CreatePeriodScreen, "Novo planejamento");
 const CloseCycleSheet = sheetScreen(CloseCycleScreen, "Encerrar ciclo");
@@ -316,6 +326,7 @@ function AppNavigator() {
           <AppStack.Screen name="BillForm" component={BillFormSheet} options={SHEET_ROUTE_OPTIONS} />
           <AppStack.Screen name="PayBill" component={PayBillSheet} options={SHEET_ROUTE_OPTIONS} />
           <AppStack.Screen name="SkipBill" component={SkipBillSheet} options={SHEET_ROUTE_OPTIONS} />
+          <AppStack.Screen name="EditInvoicePayment" component={EditInvoicePaymentSheet} options={SHEET_ROUTE_OPTIONS} />
           <AppStack.Screen name="SalarySettings" component={SalarySettingsScreen} options={pushOptions("Salário e ciclo")} />
           <AppStack.Screen name="MonthPlan" component={MonthPlanScreen} options={pushOptions("Planejamento")} />
           <AppStack.Screen name="CloseCycle" component={CloseCycleSheet} options={SHEET_ROUTE_OPTIONS} />

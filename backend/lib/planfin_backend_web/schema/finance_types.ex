@@ -25,6 +25,17 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     field :owner, :user
   end
 
+  @desc "A payment of a card invoice: what, when, from which account and which invoice it pays"
+  object :invoice_payment do
+    field :id, :id
+    field :amount, :string
+    field :date, :string
+    field :from_account_id, :id
+    field :from_account_name, :string
+    @desc "YYYY-MM of the invoice it pays"
+    field :invoice_month, :string
+  end
+
   @desc "Credit card invoice of a month, computed from the card's entries"
   object :invoice do
     field :card_id, :id
@@ -41,6 +52,9 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     field :entries, list_of(:expense)
     @desc "Spending quotas of this card for this invoice"
     field :quotas, list_of(:quota_status)
+
+    @desc "Payments registered against this invoice (invoice and invoices queries)"
+    field :payments, list_of(:invoice_payment)
 
     @desc "payInvoice only: the payment just recorded (a transfer), to undo it with deleteTransfer"
     field :payment_id, :id
@@ -766,6 +780,16 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     field :delete_transfer, :boolean do
       arg(:id, non_null(:id))
       resolve(&Finance.delete_transfer/3)
+    end
+
+    @desc "Edit a card payment: amount, date, paying account and the invoice it pays"
+    field :update_invoice_payment, :invoice_payment do
+      arg(:id, non_null(:id))
+      arg(:month, non_null(:string))
+      arg(:from_account_id, non_null(:id))
+      arg(:amount, non_null(:string))
+      arg(:date, non_null(:string))
+      resolve(&Finance.update_invoice_payment/3)
     end
 
     @desc "Pay (part of) a card invoice from another account"

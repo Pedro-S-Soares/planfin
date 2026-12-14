@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { TouchableOpacity, View } from "react-native";
+import { Pressable, TouchableOpacity, View } from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { AppStackParamList } from "../../../../App";
 import { Icon } from "../../../components/ui/Icon";
 import { Text } from "../../../components/ui/Text";
 import { useCurrency } from "../../../context/CurrencyContext";
@@ -45,6 +48,7 @@ function InvoiceMath({ line }: { line: PayableLine }) {
 
 /** "Outros cartões": each card's invoice due in the window, with its math, a quick "pagar" and the ones already paid. */
 export function OtherCardsSection({ invoices, paid, paySection }: OtherCardsSectionProps) {
+  const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const { currency } = useCurrency();
   const [open, setOpen] = useState(false);
   const total = invoices.reduce((acc, i) => acc + toNumber(i.amount), 0);
@@ -89,12 +93,18 @@ export function OtherCardsSection({ invoices, paid, paySection }: OtherCardsSect
             />
           ))}
           {paid.map((line, idx) => (
-            <View key={`paid-${line.cardId}-${line.invoiceMonth}-${idx}`} style={{ paddingTop: 4, paddingLeft: 10 }}>
+            <Pressable
+              key={`paid-${line.cardId}-${line.invoiceMonth}-${idx}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Ver a fatura ${line.label} que vence em ${formatShortDate(line.date)}`}
+              onPress={() => navigation.navigate("Invoice", { cardId: line.cardId ?? "", month: line.invoiceMonth ?? "" })}
+              style={{ paddingTop: 4, paddingLeft: 10 }}
+            >
               <Text style={{ fontSize: 12, color: palette.muted }}>
                 {line.label} · vence {formatShortDate(line.date)} · já paga ({formatMoney(line.invoicePaid, currency.symbol)}), fora da
-                conta
+                conta · <Text style={{ fontWeight: "700", color: palette.accent }}>ver pagamentos</Text>
               </Text>
-            </View>
+            </Pressable>
           ))}
         </View>
       ) : null}

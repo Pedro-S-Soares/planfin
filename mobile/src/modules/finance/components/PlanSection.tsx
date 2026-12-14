@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { TouchableOpacity, View } from "react-native";
+import { Pressable, TouchableOpacity, View } from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { AppStackParamList } from "../../../../App";
 import { useCurrency } from "../../../context/CurrencyContext";
 import { formatMoney, formatShortDate, toNumber } from "../format";
 import { palette } from "../../../theme";
@@ -23,10 +26,13 @@ type PlanSectionProps = {
   hideCount?: boolean;
   /** Lines still to pay get a quick "pagar"; payments made here show under it with "desfazer". */
   paySection?: string;
+  /** Bill lines get a "pular" that skips the occurrence shown in this line (its own month). */
+  skippable?: boolean;
 };
 
 /** One line of the plan; expands to show what makes it up. */
-export function PlanSection({ sign, title, items, emptyText, hideCount, paySection }: PlanSectionProps) {
+export function PlanSection({ sign, title, items, emptyText, hideCount, paySection, skippable }: PlanSectionProps) {
+  const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const { currency } = useCurrency();
   const [open, setOpen] = useState(false);
   const total = items.reduce((acc, i) => acc + toNumber(i.amount), 0);
@@ -63,9 +69,28 @@ export function PlanSection({ sign, title, items, emptyText, hideCount, paySecti
       {open && !paySection
         ? items.map((i, idx) => (
             <View key={`${i.label}-${i.date}-${idx}`} style={{ flexDirection: "row", justifyContent: "space-between", paddingTop: 4, paddingLeft: 10 }}>
-              <Text style={{ fontSize: 12, color: palette.muted }}>
+              <Text style={{ flex: 1, fontSize: 12, color: palette.muted }}>
                 {i.label} · {formatShortDate(i.date)}
               </Text>
+              {skippable && i.billId && i.month ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Pular ${i.label} de ${formatShortDate(i.date)}`}
+                  hitSlop={8}
+                  style={{ marginRight: 8 }}
+                  onPress={() =>
+                    navigation.navigate("SkipBill", {
+                      billId: i.billId ?? "",
+                      month: i.month ?? "",
+                      name: i.label ?? "",
+                      isCard: i.isCard ?? false,
+                      dueDate: i.date,
+                    })
+                  }
+                >
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: palette.accent }}>pular</Text>
+                </Pressable>
+              ) : null}
               <Text style={{ fontSize: 12, color: palette.muted }}>{formatMoney(i.amount, currency.symbol)}</Text>
             </View>
           ))

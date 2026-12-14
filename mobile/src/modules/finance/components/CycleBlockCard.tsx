@@ -131,6 +131,7 @@ export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchas
           title={block.status === "open" ? "Fixas que ainda entram na fatura" : `Fixas no ${cardName}`}
           items={lines(block.cardBills)}
           emptyText="—"
+          skippable
         />
       ) : null}
       <PlanQuotaSection block={block} />

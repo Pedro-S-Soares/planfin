@@ -140,6 +140,68 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypesTest do
            ]
   end
 
+  test "an invoice lists its payments and a payment can be edited to pay another invoice", %{
+    conn: conn
+  } do
+    {conn, _user, _group} = setup_conn(conn)
+    {checking, card} = create_accounts(conn)
+
+    pay = fn month ->
+      gql(
+        conn,
+        """
+        mutation($card: ID!, $from: ID!) {
+          payInvoice(cardId: $card, month: "#{month}", fromAccountId: $from, amount: "50.00", date: "2026-10-14") { paymentId }
+        }
+        """,
+        %{card: card["id"], from: checking["id"]}
+      )["data"]["payInvoice"]["paymentId"]
+    end
+
+    payment_id = pay.("2026-10")
+
+    payments = fn month ->
+      gql(
+        conn,
+        """
+        query($card: ID!) {
+          invoice(cardId: $card, month: "#{month}", today: "2026-10-14") {
+            paid payments { id amount date fromAccountName invoiceMonth }
+          }
+        }
+        """,
+        %{card: card["id"]}
+      )["data"]["invoice"]
+    end
+
+    assert %{
+             "paid" => "50.00",
+             "payments" => [%{"id" => ^payment_id, "fromAccountName" => "Conta"}]
+           } =
+             payments.("2026-10")
+
+    assert %{"paid" => "0", "payments" => []} = payments.("2026-11")
+
+    resp =
+      gql(
+        conn,
+        """
+        mutation($id: ID!, $from: ID!) {
+          updateInvoicePayment(id: $id, month: "2026-11", fromAccountId: $from, amount: "70.00", date: "2026-10-15") {
+            amount date invoiceMonth
+          }
+        }
+        """,
+        %{id: payment_id, from: checking["id"]}
+      )
+
+    assert %{"amount" => "70.00", "date" => "2026-10-15", "invoiceMonth" => "2026-11"} =
+             resp["data"]["updateInvoicePayment"]
+
+    assert %{"paid" => "0", "payments" => []} = payments.("2026-10")
+    assert %{"paid" => "70.00", "payments" => [%{"id" => ^payment_id}]} = payments.("2026-11")
+  end
+
   defp resp_pay_invoice(conn, card, checking) do
     gql(
       conn,

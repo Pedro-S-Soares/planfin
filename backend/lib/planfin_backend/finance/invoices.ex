@@ -143,6 +143,31 @@ defmodule PlanfinBackend.Finance.Invoices do
   end
 
   @doc """
+  The payments registered against the invoice of `month` (transfers into the
+  card tagged with that month), oldest first, with the paying account.
+  """
+  def payments(%Account{} = card, month) do
+    month_date = month_date(month)
+
+    Transfer
+    |> where([t], t.to_account_id == ^card.id and t.invoice_month == ^month_date)
+    |> order_by([t], asc: t.date, asc: t.inserted_at)
+    |> preload(:from_account)
+    |> Repo.all()
+  end
+
+  @doc "The invoice carrying its `payments` (to list, edit or undo them)."
+  def with_payments(invoice, %Account{} = card),
+    do: Map.put(invoice, :payments, payments(card, invoice.month))
+
+  @doc """
+  The invoice month a payment of `date` is for when none is chosen: the
+  invoice receiving purchases that day, or the one that just closed when it is
+  still unpaid and the date is before its due date.
+  """
+  def default_payment_month(%Account{} = card, %Date{} = date), do: month_for(card, date)
+
+  @doc """
   The invoices of `card` due in calendar `month` that carry installments, each
   with only its installment entries. A card closing before its due day pays in
   the same month; one closing late (closes 28, due 5) pays next month, so the
