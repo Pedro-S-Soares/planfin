@@ -42,7 +42,7 @@ defmodule PlanfinBackend.Finance.CyclePlan do
 
   import Ecto.Query, warn: false
 
-  alias PlanfinBackend.{BudgetDays, Finance, Repo}
+  alias PlanfinBackend.{BudgetDays, Finance, Periods, Repo}
   alias PlanfinBackend.Expenses.Expense
 
   alias PlanfinBackend.Finance.{
@@ -369,12 +369,29 @@ defmodule PlanfinBackend.Finance.CyclePlan do
   # Zero when today is not one of the goal's days (the cycle starts later) or
   # the block does not count today's purchases in its result.
   defp spent_today(%{today: today, group_id: group_id}, "open", goal_start) do
-    if goal_start == today,
-      do: group_id |> BudgetDays.get_total_spent_for_day(today) |> Decimal.max(zero()),
-      else: zero()
+    if goal_start == today do
+      group_id
+      |> BudgetDays.get_total_spent_for_day(today, applied_since(group_id, today))
+      |> Decimal.max(zero())
+    else
+      zero()
+    end
   end
 
   defp spent_today(_ctx, _status, _goal_start), do: zero()
+
+  # A goal applied today only counts the purchases made after it was applied
+  # (the earlier ones are already out of "Livre"): the same cutoff the daily
+  # balance uses, so Home, plan and goal agree on what today's goal consumed.
+  defp applied_since(group_id, today) do
+    case Periods.get_active_period(group_id, today) do
+      {:ok, %{start_date: start} = period} when start == today ->
+        BudgetDays.counted_since(period, today)
+
+      _ ->
+        nil
+    end
+  end
 
   # ---- Meal voucher ----
 

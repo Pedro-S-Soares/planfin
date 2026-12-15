@@ -2,6 +2,7 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
   use PlanfinBackend.DataCase
 
   import PlanfinBackend.AccountsFixtures
+  import Ecto.Query, only: [from: 2]
 
   alias PlanfinBackend.{Expenses, Finance, Periods, Repo}
   alias PlanfinBackend.Finance.{Allowance, Bills, CyclePlan, Invoices, MonthPlan, Quotas, Salary}
@@ -441,6 +442,172 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
              )
 
       assert Decimal.equal?(plan.free, Decimal.sub(before.plan_result, Decimal.new("1080")))
+    end
+  end
+
+  describe "goal applied after today's purchases" do
+    alias PlanfinBackend.BudgetDays
+
+    defp buy_today(ctx, amount, hours_ago) do
+      {:ok, expense} =
+        Expenses.create_expense(ctx.group.id, ctx.user.id, %{
+          amount: Decimal.new(amount),
+          date: @today,
+          account_id: ctx.card.id,
+          today: @today
+        })
+
+      at = NaiveDateTime.add(NaiveDateTime.utc_now(:second), -hours_ago * 3600)
+
+      Repo.update_all(from(e in Expenses.Expense, where: e.id == ^expense.id),
+        set: [inserted_at: at]
+      )
+    end
+
+    # The goal he had before: purchases need an active period to be logged.
+    defp old_goal(ctx) do
+      {:ok, _} =
+        Periods.create_period(
+          ctx.group.id,
+          %{
+            start_date: Date.add(@today, -3),
+            end_date: ~D[2026-11-04],
+            daily_limit: Decimal.new("120"),
+            total_budget: Decimal.new("1560")
+          },
+          @today
+        )
+    end
+
+    test "purchases made before the goal was applied are already out of Livre: the goal starts fresh" do
+      ctx = setup_pedro()
+      old_goal(ctx)
+      {:ok, free} = CyclePlan.build(ctx.group.id, @today)
+      buy_today(ctx, "100.74", 2)
+
+      {:ok, period} =
+        MonthPlan.apply_goal(ctx.group.id, Decimal.new("100"), @today, ~D[2026-11-04])
+
+      {:ok, plan} = CyclePlan.build(ctx.group.id, @today)
+
+      assert period.applied_at
+      # nothing of today's goal was consumed: the base is Livre alone
+      assert Decimal.equal?(plan.current.spent_today, Decimal.new("0"))
+
+      assert Decimal.equal?(
+               plan.current.result,
+               Decimal.sub(free.current.result, Decimal.new("100.74"))
+             )
+
+      assert Decimal.equal?(BudgetDays.compute_today_balance(period, @today), Decimal.new("100"))
+      assert Decimal.equal?(BudgetDays.compute_remaining_total(period), Decimal.new("900"))
+
+      assert Decimal.equal?(
+               BudgetDays.get_total_spent_for_day(
+                 ctx.group.id,
+                 @today,
+                 BudgetDays.counted_since(period, @today)
+               ),
+               Decimal.new("0")
+             )
+
+      allowance = Allowance.build(ctx.group.id, @today)
+      assert Decimal.equal?(allowance.plan_spent_today, Decimal.new("0"))
+    end
+
+    test "purchases after the goal was applied count against it and come back into the base" do
+      ctx = setup_pedro()
+      old_goal(ctx)
+      buy_today(ctx, "100.74", 2)
+
+      {:ok, period} =
+        MonthPlan.apply_goal(ctx.group.id, Decimal.new("100"), @today, ~D[2026-11-04])
+
+      buy_today(ctx, "30", 0)
+
+      {:ok, plan} = CyclePlan.build(ctx.group.id, @today)
+      assert Decimal.equal?(plan.current.spent_today, Decimal.new("30"))
+      assert Decimal.equal?(BudgetDays.compute_today_balance(period, @today), Decimal.new("70"))
+    end
+
+    test "a goal from an earlier day counts all of today's purchases" do
+      ctx = setup_pedro()
+      yesterday = Date.add(@today, -1)
+
+      {:ok, period} =
+        Periods.create_period(
+          ctx.group.id,
+          %{
+            start_date: yesterday,
+            end_date: ~D[2026-11-04],
+            daily_limit: Decimal.new("100"),
+            total_budget: Decimal.new("1000")
+          },
+          @today
+        )
+
+      refute period.applied_at
+      buy_today(ctx, "100.74", 2)
+
+      {:ok, plan} = CyclePlan.build(ctx.group.id, @today)
+      assert Decimal.equal?(plan.current.spent_today, Decimal.new("100.74"))
+      # yesterday's 100 + today's 100 − 100,74
+      assert Decimal.equal?(
+               BudgetDays.compute_today_balance(period, @today),
+               Decimal.new("99.26")
+             )
+    end
+
+    test "midnight boundary: only the start day has a cutoff, a goal applied at 23:59 counts the next day whole" do
+      ctx = setup_pedro()
+      yesterday = Date.add(@today, -1)
+      late = ~N[2026-10-26 23:59:00]
+
+      {:ok, period} =
+        Periods.create_period(
+          ctx.group.id,
+          %{
+            start_date: yesterday,
+            end_date: ~D[2026-11-04],
+            daily_limit: Decimal.new("100"),
+            total_budget: Decimal.new("1000"),
+            applied_at: late
+          },
+          yesterday
+        )
+
+      assert BudgetDays.counted_since(period, yesterday) == late
+      assert BudgetDays.counted_since(period, @today) == nil
+
+      # bought at 00:01, right after midnight: dated today, never before the cutoff
+      buy_today(ctx, "40", 0)
+      assert Decimal.equal?(BudgetDays.compute_today_balance(period, @today), Decimal.new("160"))
+    end
+
+    test "a goal applied today is stamped, a scheduled one is not (every purchase of its day counts)" do
+      ctx = setup_pedro()
+      old_goal(ctx)
+      buy_today(ctx, "100.74", 2)
+
+      {:ok, scheduled} =
+        MonthPlan.apply_goal(ctx.group.id, Decimal.new("100"), @today, ~D[2026-11-04])
+
+      assert scheduled.applied_at
+
+      {:ok, future} =
+        Periods.create_period(
+          ctx.group.id,
+          %{
+            start_date: Date.add(@today, 1),
+            end_date: ~D[2026-11-04],
+            daily_limit: Decimal.new("100"),
+            total_budget: Decimal.new("800"),
+            status: "scheduled"
+          },
+          @today
+        )
+
+      refute future.applied_at
     end
   end
 

@@ -206,7 +206,7 @@ defmodule PlanfinBackend.Finance.Quotas do
   already counts in the budget (one from before the quota was converted) fills
   the quota but adds no excess: it is in the daily budget once already.
   """
-  def excess_between(group_id, %Date{} = from, %Date{} = to) do
+  def excess_between(group_id, %Date{} = from, %Date{} = to, since \\ nil) do
     # A quota month spans at most a month, so the purchases before `from` that
     # share a month with one in the range are within the 40 days before it.
     lookback = Date.add(from, -40)
@@ -220,10 +220,17 @@ defmodule PlanfinBackend.Finance.Quotas do
       excess_per_purchase(purchases, Map.get(limits, {quota_id, month}, quota.amount))
     end)
     |> Enum.filter(fn {expense, _excess} ->
-      not expense.counts_in_budget and in_range?(expense.date, from, to)
+      not expense.counts_in_budget and in_range?(expense.date, from, to) and
+        created_since?(expense, from, since)
     end)
     |> Enum.reduce(Decimal.new("0"), fn {_expense, excess}, acc -> Decimal.add(acc, excess) end)
   end
+
+  # The purchases dated `from` made before `since` are not counted.
+  defp created_since?(_expense, _from, nil), do: true
+
+  defp created_since?(expense, from, since),
+    do: expense.date != from or NaiveDateTime.compare(expense.inserted_at, since) != :lt
 
   defp linked_purchases(group_id, from, to) do
     Expense
