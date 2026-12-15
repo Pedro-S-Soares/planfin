@@ -89,7 +89,7 @@ defmodule PlanfinBackend.Finance.Benefits do
   overspend. For each day with a voucher purchase outside the budget, the
   growth of the account's overdraft that day.
   """
-  def excess_between(group_id, %Date{} = from, %Date{} = to) do
+  def excess_between(group_id, %Date{} = from, %Date{} = to, since \\ nil) do
     PlanfinBackend.Expenses.Expense
     |> join(:inner, [e], a in Account, on: a.id == e.account_id)
     |> where(
@@ -97,6 +97,7 @@ defmodule PlanfinBackend.Finance.Benefits do
       e.group_id == ^group_id and a.kind == "benefit" and e.type == "expense" and
         e.counts_in_budget == false and e.date >= ^from and e.date <= ^to
     )
+    |> since_filter(from, since)
     |> distinct(true)
     |> select([e, a], {a, e.date})
     |> Repo.all()
@@ -105,6 +106,11 @@ defmodule PlanfinBackend.Finance.Benefits do
       Decimal.add(acc, Decimal.max(grown, 0))
     end)
   end
+
+  defp since_filter(query, _from, nil), do: query
+
+  defp since_filter(query, from, since),
+    do: where(query, [e], e.date != ^from or e.inserted_at >= ^since)
 
   defp overdraft(account, date) do
     account

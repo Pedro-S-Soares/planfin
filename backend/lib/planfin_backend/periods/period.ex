@@ -15,6 +15,9 @@ defmodule PlanfinBackend.Periods.Period do
     field :daily_limit, :decimal
     field :total_budget, :decimal
     field :status, :string, default: "active"
+    # Set when the goal is applied on its own start day: purchases of that day
+    # created before it do not count against the goal (see BudgetDays).
+    field :applied_at, :naive_datetime
 
     belongs_to :group, PlanfinBackend.Groups.Group
 
@@ -39,6 +42,7 @@ defmodule PlanfinBackend.Periods.Period do
       :daily_limit,
       :total_budget,
       :status,
+      :applied_at,
       :group_id
     ])
     |> validate_required([:start_date, :end_date, :daily_limit, :total_budget, :group_id])
@@ -53,7 +57,7 @@ defmodule PlanfinBackend.Periods.Period do
   """
   def update_changeset(period, attrs) do
     period
-    |> cast(attrs, [:daily_limit, :total_budget, :start_date, :end_date])
+    |> cast(attrs, [:daily_limit, :total_budget, :start_date, :end_date, :applied_at])
     |> validate_required([:start_date, :end_date])
     |> validate_end_date_after_start_date()
     |> validate_daily_limit_positive()

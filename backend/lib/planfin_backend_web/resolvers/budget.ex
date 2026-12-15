@@ -32,7 +32,7 @@ defmodule PlanfinBackendWeb.Resolvers.Budget do
             case BudgetDays.get_or_create_today(period, today) do
               {:ok, budget_day} ->
                 today_data = format_budget_day(budget_day, period, today)
-                {:ok, format_period(period, today_data)}
+                {:ok, format_period(period, today_data, today)}
 
               {:error, reason} ->
                 {:error, inspect(reason)}
@@ -526,9 +526,9 @@ defmodule PlanfinBackendWeb.Resolvers.Budget do
   defp parse_today(_args), do: Date.utc_today()
 
   @doc false
-  def format_period(period, today) do
+  def format_period(period, today, date \\ Date.utc_today()) do
     remaining_total = BudgetDays.compute_remaining_total(period)
-    available_balance = BudgetDays.compute_today_balance(period)
+    available_balance = BudgetDays.compute_today_balance(period, date)
     extra = BudgetDays.compute_extra(period)
 
     %{
@@ -550,7 +550,13 @@ defmodule PlanfinBackendWeb.Resolvers.Budget do
 
   defp format_budget_day(budget_day, period, today) do
     available = BudgetDays.compute_today_balance(period, today)
-    spent = BudgetDays.get_total_spent_for_day(period.group_id, budget_day.date)
+
+    spent =
+      BudgetDays.get_total_spent_for_day(
+        period.group_id,
+        budget_day.date,
+        BudgetDays.counted_since(period, budget_day.date)
+      )
 
     %{
       id: to_string(budget_day.id),

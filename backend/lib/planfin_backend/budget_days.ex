@@ -114,6 +114,30 @@ defmodule PlanfinBackend.BudgetDays do
   end
 
   @doc """
+  When the goal was applied on its own start day, the instant from which that
+  day's purchases count against it (the earlier ones are already out of the
+  plan's "Livre"). `nil` for any other day or period.
+  """
+  def counted_since(%{applied_at: %NaiveDateTime{} = at, start_date: start}, %Date{} = date)
+      when is_struct(start, Date) do
+    if date == start, do: at, else: nil
+  end
+
+  def counted_since(_period, _date), do: nil
+
+  @doc "Limits the purchases of the period's start day to the ones made after the goal was applied."
+  def counted_after_applied(query, period) do
+    case counted_since(period, period.start_date) do
+      nil ->
+        query
+
+      since ->
+        start = period.start_date
+        where(query, [e], e.date != ^start or e.inserted_at >= ^since)
+    end
+  end
+
+  @doc """
   Computes the available balance for today without relying on the stored carryover.
 
   Uses a live DB query to sum all expenses for the group up to and including `today`,
@@ -140,6 +164,7 @@ defmodule PlanfinBackend.BudgetDays do
           e.date <= ^today and
           e.is_extra == false
       )
+      |> counted_after_applied(period)
 
     total_expenses =
       base_query
@@ -156,7 +181,14 @@ defmodule PlanfinBackend.BudgetDays do
     total_budget
     |> Decimal.sub(total_expenses || Decimal.new("0"))
     |> Decimal.add(total_income || Decimal.new("0"))
-    |> Decimal.sub(Overspend.between(period.group_id, period.start_date, today))
+    |> Decimal.sub(
+      Overspend.between(
+        period.group_id,
+        period.start_date,
+        today,
+        counted_since(period, period.start_date)
+      )
+    )
   end
 
   @doc """
@@ -177,6 +209,7 @@ defmodule PlanfinBackend.BudgetDays do
           e.date >= ^period.start_date and
           e.date <= ^period.end_date
       )
+      |> counted_after_applied(period)
 
     total_expenses =
       base_query
@@ -193,7 +226,14 @@ defmodule PlanfinBackend.BudgetDays do
     period.total_budget
     |> Decimal.sub(total_expenses || Decimal.new("0"))
     |> Decimal.add(total_income || Decimal.new("0"))
-    |> Decimal.sub(Overspend.between(period.group_id, period.start_date, period.end_date))
+    |> Decimal.sub(
+      Overspend.between(
+        period.group_id,
+        period.start_date,
+        period.end_date,
+        counted_since(period, period.start_date)
+      )
+    )
   end
 
   @doc """
@@ -217,6 +257,7 @@ defmodule PlanfinBackend.BudgetDays do
           e.date <= ^period.end_date and
           e.is_extra == true
       )
+      |> counted_after_applied(period)
 
     total_expenses =
       base_query
@@ -264,7 +305,12 @@ defmodule PlanfinBackend.BudgetDays do
 
   defp do_close_day(%BudgetDay{} = budget_day, period) do
     # Uses group_id + date instead of budget_day_id to find related expenses.
-    total_spent = get_total_spent_for_day(period.group_id, budget_day.date)
+    total_spent =
+      get_total_spent_for_day(
+        period.group_id,
+        budget_day.date,
+        counted_since(period, budget_day.date)
+      )
 
     carryover =
       budget_day.daily_limit
@@ -296,13 +342,15 @@ defmodule PlanfinBackend.BudgetDays do
   Net regular spending of the group on `date`: regular expenses minus regular income.
 
   Extra entries are excluded, matching the daily balance. What a purchase spent
-  beyond its quota counts too (see `Finance.Quotas`). Always computed live, so
+  beyond its quota counts too (see `Finance.Quotas`). With `since` (see `counted_since/2`) only the purchases created from then on
+  count. Always computed live, so
   it stays correct when entries are logged or edited after the day was closed.
   """
-  def get_total_spent_for_day(group_id, date) do
+  def get_total_spent_for_day(group_id, date, since \\ nil) do
     base_query =
       Expense.in_budget()
       |> where([e], e.group_id == ^group_id and e.date == ^date and e.is_extra == false)
+      |> since_filter(since)
 
     total_expenses =
       base_query
@@ -318,6 +366,9 @@ defmodule PlanfinBackend.BudgetDays do
 
     (total_expenses || Decimal.new("0"))
     |> Decimal.sub(total_income || Decimal.new("0"))
-    |> Decimal.add(Overspend.between(group_id, date, date))
+    |> Decimal.add(Overspend.between(group_id, date, date, since))
   end
+
+  defp since_filter(query, nil), do: query
+  defp since_filter(query, since), do: where(query, [e], e.inserted_at >= ^since)
 end

@@ -30,7 +30,7 @@ defmodule PlanfinBackend.Periods do
   """
   def create_period(group_id, attrs, today \\ Date.utc_today()) do
     Repo.transaction(fn ->
-      with {:ok, period} <- insert_period(group_id, attrs),
+      with {:ok, period} <- insert_period(group_id, attrs, today),
            :ok <- generate_budget_days(period, today) do
         period
       else
@@ -39,10 +39,21 @@ defmodule PlanfinBackend.Periods do
     end)
   end
 
-  defp insert_period(group_id, attrs) do
+  defp insert_period(group_id, attrs, today) do
     %Period{}
-    |> Period.changeset(Map.put(attrs, :group_id, group_id))
+    |> Period.changeset(attrs |> Map.put(:group_id, group_id) |> put_applied_at(today))
     |> Repo.insert()
+  end
+
+  # A goal applied on its own start day only counts the purchases made after
+  # it: the ones before are already out of the plan's "Livre". Scheduled and
+  # retroactive periods count every purchase of their days.
+  defp put_applied_at(attrs, today) do
+    start_date = Map.get(attrs, :start_date)
+
+    if start_date == today and Map.get(attrs, :status, "active") == "active",
+      do: Map.put_new(attrs, :applied_at, NaiveDateTime.utc_now(:second)),
+      else: attrs
   end
 
   # Generates BudgetDays from start_date up to min(end_date, today).
@@ -177,7 +188,7 @@ defmodule PlanfinBackend.Periods do
   Returns `{:ok, period}` or `{:error, changeset}`.
   """
   def update_period(%Period{} = period, attrs, today \\ Date.utc_today()) do
-    attrs = keep_extra_when_reshaped(period, attrs)
+    attrs = period |> keep_extra_when_reshaped(attrs) |> drop_applied_at_when_moved(period)
 
     Repo.transaction(fn ->
       case period |> Period.update_changeset(attrs) |> Repo.update() do
@@ -199,6 +210,14 @@ defmodule PlanfinBackend.Periods do
           Repo.rollback(changeset)
       end
     end)
+  end
+
+  # The cutoff belongs to the start day it was applied on.
+  defp drop_applied_at_when_moved(attrs, period) do
+    case Map.fetch(attrs, :start_date) do
+      {:ok, start} when start != period.start_date -> Map.put(attrs, :applied_at, nil)
+      _ -> attrs
+    end
   end
 
   defp keep_extra_when_reshaped(period, attrs) do
@@ -279,6 +298,7 @@ defmodule PlanfinBackend.Periods do
           e.date >= ^period.start_date and
           e.date <= ^period.end_date
       )
+      |> PlanfinBackend.BudgetDays.counted_after_applied(period)
 
     total_expenses =
       base_query
@@ -298,7 +318,8 @@ defmodule PlanfinBackend.Periods do
       PlanfinBackend.Finance.Overspend.between(
         period.group_id,
         period.start_date,
-        period.end_date
+        period.end_date,
+        PlanfinBackend.BudgetDays.counted_since(period, period.start_date)
       )
     )
   end
