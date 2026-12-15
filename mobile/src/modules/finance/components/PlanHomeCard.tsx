@@ -15,6 +15,7 @@ import { formatMoney, formatShortDate, toNumber } from "../format";
 import type { AppStackParamList } from "../../../../App";
 import { VoucherLines } from "./VoucherLines";
 import { cycleMonthName } from "../close-cycle/cycle-month";
+import { planBase, planBaseMath } from "../plan-base";
 
 type Navigation = NativeStackNavigationProp<AppStackParamList>;
 
@@ -28,8 +29,8 @@ interface PlanHomeCardProps {
 }
 
 /** What the plan allows per purchase day; null when there are no days or nothing is free. */
-function perDay(result: number, days: number | null | undefined): number | null {
-  return days && days > 0 && result > 0 ? result / days : null;
+function perDay(result: number, days: number | null | undefined, spentToday = 0): number | null {
+  return planBase(result, spentToday, days).perDay;
 }
 
 function nextDay(iso: string | null | undefined): string | null {
@@ -65,13 +66,15 @@ export function PlanHomeCard({ today, dailyLimit, fallback }: PlanHomeCardProps)
   const isOpen = plan.current.status === "open";
   const current = toNumber(plan.current.result);
   const next = toNumber(plan.next.result);
-  const currentPerDay = isOpen ? perDay(current, plan.current.days) : null;
+  const spentToday = isOpen ? toNumber(plan.current.spentToday) : 0;
+  const currentPerDay = isOpen ? perDay(current, plan.current.days, spentToday) : null;
   const nextPerDay = perDay(next, plan.next.days);
   // The daily goal is spent on the invoice taking purchases: the current one while open, the next once closed.
   const planPerDay = isOpen ? currentPerDay : nextPerDay;
   const goal = toNumber(dailyLimit);
   const planResult = isOpen ? current : next;
-  const isPlanShort = planResult <= 0;
+  // Today's purchases are already out of the result but belong to today's goal: they count as free money here.
+  const isPlanShort = planResult + (isOpen ? spentToday : 0) <= 0;
   const isGoalOverPlan = goal > 0 && (isPlanShort || (planPerDay !== null && goal > planPerDay + 0.005));
   // A daily goal (active or scheduled) already reaches the next invoice's last purchase day.
   const nextLastPurchase = plan.next.lastPurchaseDate ?? "";
@@ -110,9 +113,16 @@ export function PlanHomeCard({ today, dailyLimit, fallback }: PlanHomeCardProps)
           O que já está na fatura e os compromissos até o salário passam do dinheiro previsto.
         </AppText>
       ) : currentPerDay !== null ? (
-        <AppText variant="caption">
-          ~{money(currentPerDay)}/dia · {plan.current.days} {plan.current.days === 1 ? "dia" : "dias"} de compras
-        </AppText>
+        <>
+          <AppText variant="caption">
+            ~{money(currentPerDay)}/dia · {plan.current.days} {plan.current.days === 1 ? "dia" : "dias"} de compras
+          </AppText>
+          {spentToday > 0 ? (
+            <AppText variant="caption" tone="muted">
+              {planBaseMath(current, spentToday, plan.current.days ?? 0, currency.symbol)}
+            </AppText>
+          ) : null}
+        </>
       ) : (
         <AppText variant="caption">
           Fatura do {plan.cardName ?? "cartão"} fechada, vence {formatShortDate(plan.current.dueDate)}

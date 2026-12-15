@@ -375,6 +375,75 @@ defmodule PlanfinBackend.Finance.CyclePlanTest do
     end
   end
 
+  describe "today's purchases already spent" do
+    # The goal counts today as a day, but the result already had today's purchases
+    # taken out (they are on the invoice "até agora"): they go back into the base.
+    defp spend_today(ctx, amount) do
+      {:ok, _} = MonthPlan.apply_goal(ctx.group.id, Decimal.new("120"), @today, ~D[2026-11-04])
+
+      {:ok, _} =
+        Expenses.create_expense(ctx.group.id, ctx.user.id, %{
+          amount: Decimal.new(amount),
+          date: @today,
+          account_id: ctx.card.id,
+          today: @today
+        })
+    end
+
+    test "the open block tells what today's purchases already took out of the result" do
+      ctx = setup_pedro()
+      {:ok, before} = CyclePlan.build(ctx.group.id, @today)
+      assert Decimal.equal?(before.current.spent_today, Decimal.new("0"))
+
+      spend_today(ctx, "100.74")
+      {:ok, plan} = CyclePlan.build(ctx.group.id, @today)
+
+      # The 4487 free minus the R$ 100,74 now on the invoice
+      assert Decimal.equal?(plan.current.result, Decimal.new("4386.26"))
+      assert Decimal.equal?(plan.current.spent_today, Decimal.new("100.74"))
+      # base = result + spent today = what the 9 days (today included) really have
+      base = Decimal.add(plan.current.result, plan.current.spent_today)
+      assert Decimal.equal?(base, before.current.result)
+      assert plan.current.days == 9
+      # The next block and a closed one never count today's purchases back
+      assert Decimal.equal?(plan.next.spent_today, Decimal.new("0"))
+    end
+
+    test "purchases outside the daily budget don't come back" do
+      ctx = setup_pedro()
+      spend_today(ctx, "50")
+
+      {:ok, _} =
+        Expenses.create_expense(ctx.group.id, ctx.user.id, %{
+          amount: Decimal.new("300"),
+          date: @today,
+          account_id: ctx.card.id,
+          counts_in_budget: false,
+          today: @today
+        })
+
+      {:ok, plan} = CyclePlan.build(ctx.group.id, @today)
+      assert Decimal.equal?(plan.current.spent_today, Decimal.new("50"))
+    end
+
+    test "the allowance counts today's purchases once: goal covers them, the plan result doesn't" do
+      ctx = setup_pedro()
+      {:ok, before} = Allowance.build(ctx.group.id, @today) |> then(&{:ok, &1})
+      spend_today(ctx, "100.74")
+      plan = Allowance.build(ctx.group.id, @today)
+
+      assert plan.goal_days == 9
+      assert Decimal.equal?(plan.plan_spent_today, Decimal.new("100.74"))
+      # (result + spent today) − 120 × 9, the same as with nothing spent and the same goal
+      assert Decimal.equal?(
+               plan.free,
+               Decimal.sub(Decimal.add(plan.plan_result, plan.plan_spent_today), plan.goal_amount)
+             )
+
+      assert Decimal.equal?(plan.free, Decimal.sub(before.plan_result, Decimal.new("1080")))
+    end
+  end
+
   describe "scheduled goal" do
     test "a goal starting at the next closing waits and replaces the active period then" do
       ctx = setup_pedro()

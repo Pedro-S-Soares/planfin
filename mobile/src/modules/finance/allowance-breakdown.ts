@@ -5,6 +5,7 @@ import { formatDateBR, parseISODate, toISODate } from "../../lib/date";
 export interface AllowanceMath {
   invoiceStatus?: string | null;
   planResult?: string | null;
+  planSpentToday?: string | null;
   planUntil?: string | null;
   goalDays?: number | null;
   goalDaily?: string | null;
@@ -46,6 +47,7 @@ function shortDate(iso: string | null | undefined): string {
  * The allowance as an extract, with the backend's own numbers:
  *
  *   open invoice:   Livre no plano até dd/mm   (plan result)
+ *                 + Já gasto hoje              (only when today has purchases)
  *                 − Meta até lá (N dias × R$ d)
  *                 = Sobra para a mesada | Falta
  *   closed invoice: Sobra (or Falta) até o salário de dd/mm = the plan result
@@ -73,6 +75,9 @@ export function allowanceBreakdown(plan: AllowanceMath, symbol: string): Allowan
   const days = plan.goalDays ?? 0;
   const goal = toNumber(plan.goalAmount);
   const rows: BreakdownRow[] = [{ label: `Livre no plano até ${shortDate(plan.planUntil)}`, amount: toNumber(plan.planResult) }];
+  // Today's purchases are already out of the plan result but are covered by today's goal: they come back.
+  const spentToday = toNumber(plan.planSpentToday);
+  if (spentToday > 0) rows.push({ label: "Já gasto hoje (a meta de hoje cobre)", amount: spentToday });
   const hasGoal = days > 0 && goal > 0;
   if (hasGoal) {
     rows.push({

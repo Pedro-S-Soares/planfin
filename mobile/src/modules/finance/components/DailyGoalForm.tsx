@@ -8,13 +8,16 @@ import { useApplyDailyGoalMutation } from "../../../graphql/__generated__/hooks"
 import { confirm } from "../../../lib/alert";
 import { displayToAPI, formatCents, parseCents } from "../../../lib/currency";
 import { formatMoney, formatShortDate } from "../format";
+import { planBase, planBaseMath } from "../plan-base";
 import { FormLabel } from "./FormLabel";
 import { palette, radius } from "../../../theme";
 import { Text } from "../../../components/ui/Text";
 
 type DailyGoalFormProps = {
-  /** Money for variable spending over the goal's days. */
+  /** Money for variable spending over the goal's days (the plan's result). */
   available: number;
+  /** Today's purchases already taken out of `available` when today is a goal day; they go back into the base. */
+  spentToday?: number;
   days: number;
   /** First and last day of the period the goal creates (ISO). */
   startDate: string;
@@ -25,16 +28,17 @@ type DailyGoalFormProps = {
 };
 
 /** Daily goal of a cycle: suggestion, what is left for the allowance and the button that applies it. */
-export function DailyGoalForm({ available, days, startDate, endDate, today, onApplied }: DailyGoalFormProps) {
+export function DailyGoalForm({ available, spentToday = 0, days, startDate, endDate, today, onApplied }: DailyGoalFormProps) {
   const { currency } = useCurrency();
   const money = (v: number) => formatMoney(v, currency.symbol);
   const { refetch: refetchPeriod, setSelectedPeriod, period } = usePeriod();
-  const suggested = Math.max(0, Math.floor(available / days));
+  const { base, spentToday: spent } = planBase(available, spentToday, days);
+  const suggested = Math.max(0, Math.floor(base / days));
   const [goal, setGoal] = useState<string | null>(null);
   const goalValue = goal ?? formatCents(suggested * 100);
   const goalCents = parseCents(goalValue);
   const expectedSpending = (goalCents / 100) * days;
-  const leftover = available - expectedSpending;
+  const leftover = base - expectedSpending;
   const isScheduled = startDate > today;
   const currentGoal = period?.dailyLimit ? Number(period.dailyLimit) : null;
 
@@ -74,6 +78,11 @@ export function DailyGoalForm({ available, days, startDate, endDate, today, onAp
       <FormLabel>Meta diária</FormLabel>
       <CurrencyInput value={goalValue} onChange={setGoal} />
       <View style={{ backgroundColor: palette.paper, borderRadius: radius.control, padding: 12, marginBottom: 12, gap: 4 }}>
+        {spent > 0 ? (
+          <Text style={{ fontSize: 12, color: palette.muted }}>
+            Base: {planBaseMath(available, spent, days, currency.symbol)}
+          </Text>
+        ) : null}
         <Text style={{ fontSize: 13, color: palette.muted }}>
           {money(goalCents / 100)} × {days} {days === 1 ? "dia" : "dias"} ({formatShortDate(startDate)} a {formatShortDate(endDate)}) = {money(expectedSpending)}
         </Text>

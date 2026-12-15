@@ -722,6 +722,7 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
       invoice_status: plan.invoice_status,
       plan_result: decimal_string(plan.plan_result),
       plan_until: plan.plan_until && Date.to_iso8601(plan.plan_until),
+      plan_spent_today: decimal_string(plan.plan_spent_today),
       goal_days: plan.goal_days,
       goal_daily: decimal_string(plan.goal_daily),
       goal_amount: decimal_string(plan.goal_amount),
@@ -834,7 +835,8 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
       previous_pending: items.(Map.get(b, :previous_pending, [])),
       result: Decimal.to_string(b.result),
       goal_start: date.(b.goal_start),
-      days: b.days
+      days: b.days,
+      spent_today: Decimal.to_string(b.spent_today)
     }
   end
 

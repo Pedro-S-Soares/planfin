@@ -7,8 +7,10 @@ defmodule PlanfinBackend.Finance.Allowance do
   card's invoice is covered:
 
     * invoice closed: its result (= the carry the next cycle starts with);
-    * invoice open: its result minus the daily goal still to be spent until
-      the closing (the active period's limit × the purchase days left).
+    * invoice open: its result plus today's purchases of the daily budget
+      (already inside the invoice, but today is one of the goal's days) minus
+      the daily goal still to be spent until the closing (the active period's
+      limit × the purchase days left, today included).
 
   The month window used before (`MonthPlan`, up to the eve of the next salary)
   missed an invoice due right after the salary, so it offered money the plan
@@ -60,6 +62,7 @@ defmodule PlanfinBackend.Finance.Allowance do
       invoice_status: breakdown.invoice_status,
       plan_result: breakdown.plan_result,
       plan_until: breakdown.plan_until,
+      plan_spent_today: breakdown.plan_spent_today,
       goal_days: breakdown.goal_days,
       goal_daily: breakdown.goal_daily,
       goal_amount: breakdown.goal_amount,
@@ -155,6 +158,7 @@ defmodule PlanfinBackend.Finance.Allowance do
           invoice_status: "closed",
           plan_result: current.result,
           plan_until: current.window_end,
+          plan_spent_today: nil,
           goal_days: nil,
           goal_daily: nil,
           goal_amount: nil,
@@ -169,10 +173,11 @@ defmodule PlanfinBackend.Finance.Allowance do
           invoice_status: current.status,
           plan_result: current.result,
           plan_until: current.last_purchase_date,
+          plan_spent_today: current.spent_today,
           goal_days: days,
           goal_daily: daily,
           goal_amount: goal,
-          leftover: Decimal.sub(current.result, goal)
+          leftover: current.result |> Decimal.add(current.spent_today) |> Decimal.sub(goal)
         }
 
       {:error, _} ->
@@ -180,6 +185,7 @@ defmodule PlanfinBackend.Finance.Allowance do
           invoice_status: nil,
           plan_result: nil,
           plan_until: nil,
+          plan_spent_today: nil,
           goal_days: nil,
           goal_daily: nil,
           goal_amount: nil,
