@@ -42,7 +42,7 @@ defmodule PlanfinBackend.Finance.CyclePlan do
 
   import Ecto.Query, warn: false
 
-  alias PlanfinBackend.{Finance, Repo}
+  alias PlanfinBackend.{BudgetDays, Finance, Repo}
   alias PlanfinBackend.Expenses.Expense
 
   alias PlanfinBackend.Finance.{
@@ -223,7 +223,12 @@ defmodule PlanfinBackend.Finance.CyclePlan do
     result = balance |> Decimal.add(inflows) |> Decimal.sub(outflows)
     {goal_start, days} = goal_days(status, today, dates)
 
-    Map.merge(block, %{result: result, goal_start: goal_start, days: days})
+    Map.merge(block, %{
+      result: result,
+      goal_start: goal_start,
+      days: days,
+      spent_today: spent_today(ctx, status, goal_start)
+    })
   end
 
   # ---- Next invoice ----
@@ -316,7 +321,12 @@ defmodule PlanfinBackend.Finance.CyclePlan do
       |> Decimal.add(sum(block.fixed_bills))
       |> Decimal.add(sum(block.one_off_bills))
 
-    Map.merge(block, %{result: Decimal.sub(inflows, outflows), goal_start: goal_start, days: days})
+    Map.merge(block, %{
+      result: Decimal.sub(inflows, outflows),
+      goal_start: goal_start,
+      days: days,
+      spent_today: zero()
+    })
   end
 
   # ---- Dates ----
@@ -351,6 +361,20 @@ defmodule PlanfinBackend.Finance.CyclePlan do
 
     {start, max(Date.diff(dates.closing_date, start), 1)}
   end
+
+  # What today's purchases of the daily budget already took out of an open
+  # block's result (they are on the invoice "até agora", or already out of the
+  # account). When the goal counts today as a day, this money belongs to the
+  # goal's days: the base of the per-day figure is `result + spent_today`.
+  # Zero when today is not one of the goal's days (the cycle starts later) or
+  # the block does not count today's purchases in its result.
+  defp spent_today(%{today: today, group_id: group_id}, "open", goal_start) do
+    if goal_start == today,
+      do: group_id |> BudgetDays.get_total_spent_for_day(today) |> Decimal.max(zero()),
+      else: zero()
+  end
+
+  defp spent_today(_ctx, _status, _goal_start), do: zero()
 
   # ---- Meal voucher ----
 

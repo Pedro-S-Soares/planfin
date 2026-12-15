@@ -212,6 +212,7 @@ query AllowancePlan($today: String, $asClosed: Boolean) {
     shortfall
     invoiceStatus
     planResult
+    planSpentToday
     planUntil
     goalDays
     goalDaily
@@ -321,6 +322,7 @@ fragment CycleBlockFields on CycleBlock {
   result
   goalStart
   days
+  spentToday
 }
 
 query CyclePlan($today: String, $asClosed: Boolean) {

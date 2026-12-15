@@ -12,6 +12,7 @@ import { PlanSection, type PlanLine } from "./PlanSection";
 import { VoucherLines } from "./VoucherLines";
 import { palette, radius } from "../../../theme";
 import { Text } from "../../../components/ui/Text";
+import { planBase, planBaseMath } from "../plan-base";
 import { useQuickPayContext } from "../quick-pay/quick-pay-context";
 
 type CycleBlockCardProps = {
@@ -70,6 +71,8 @@ export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchas
   const otherCardsPaid = lines(block.otherCardsPaid);
   const oneOffBills = lines(block.oneOffBills);
   const days = block.days ?? 0;
+  const spentToday = block.status === "open" ? toNumber(block.spentToday) : 0;
+  const perDay = planBase(result, spentToday, days).perDay ?? 0;
   const carry = block.carry;
   const quotaLeftovers = lines(block.quotaLeftovers);
   const previousPending = lines(block.previousPending);
@@ -152,8 +155,13 @@ export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchas
             ? `Faltam ${money(-result)} para pagar tudo até ${formatShortDate(block.windowEnd)}.`
             : isClosed
               ? "Entra como sobra na fatura aberta, onde a mesada vira gasto avulso."
-              : `${money(result / Math.max(days, 1))} por dia nos ${days} ${days === 1 ? "dia" : "dias"} de compra até o fechamento.`}
+              : `${money(perDay)} por dia nos ${days} ${days === 1 ? "dia" : "dias"} de compra até o fechamento.`}
         </Text>
+        {isPositive && !isClosed && spentToday > 0 && days > 0 ? (
+          <Text style={{ fontSize: 12, color: palette.muted, marginTop: 2 }}>
+            {planBaseMath(result, spentToday, days, currency.symbol)}
+          </Text>
+        ) : null}
       </View>
       {(block.vouchers ?? []).length > 0 ? (
         <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: palette.rule }}>
@@ -165,6 +173,7 @@ export function CycleBlockCard({ block, cardName, today, footer, isTakingPurchas
       {!isClosed && block.goalStart && block.lastPurchaseDate && days > 0 ? (
         <DailyGoalForm
           available={result}
+          spentToday={spentToday}
           days={days}
           startDate={block.goalStart}
           endDate={block.lastPurchaseDate}

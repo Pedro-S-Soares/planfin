@@ -253,6 +253,9 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     @desc "Result of the invoice plan (current invoice), before the daily goal"
     field :plan_result, :string
 
+    @desc "Open invoice: purchases of today's daily budget, already inside plan_result but covered by today's goal"
+    field :plan_spent_today, :string
+
     @desc "Open invoice: last purchase day (eve of the closing); closed: eve of the salary after the one that pays it"
     field :plan_until, :string
     @desc "Open invoice: purchase days the daily goal still covers"
@@ -343,6 +346,9 @@ defmodule PlanfinBackendWeb.Schema.FinanceTypes do
     field :goal_start, :string
     @desc "Purchase days from goal_start to the eve of the closing"
     field :days, :integer
+
+    @desc "Open: today's daily-budget purchases already taken out of result (result + spent_today ÷ days is what the days really have)"
+    field :spent_today, :string
   end
 
   @desc "A meal voucher account in a block: balance today + credits until the last purchase day"

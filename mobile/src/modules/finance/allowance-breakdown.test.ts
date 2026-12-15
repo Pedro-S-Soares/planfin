@@ -76,3 +76,15 @@ test("closed invoice: one line, the left over until the salary, no goal", () => 
 test("without an invoice plan there is nothing to explain", () => {
   assert.equal(allowanceBreakdown({ invoiceStatus: null, free: "0" }, "R$"), null);
 });
+
+test("today's purchases come back into the sum: the plan result already had them taken out", () => {
+  const b = allowanceBreakdown({ ...open, planResult: "2711.34", planSpentToday: "100.74", goalDays: 22, goalDaily: "120.00", goalAmount: "2640.00", free: "172.08" }, "R$");
+  assert.ok(b);
+  assert.deepEqual(b.rows, [
+    { label: "Livre no plano até 04/12", amount: 2711.34 },
+    { label: "Já gasto hoje (a meta de hoje cobre)", amount: 100.74 },
+    { label: "Meta até lá (22 dias × R$ 120,00)", amount: -2640 },
+  ]);
+  const sum = b.rows.reduce((acc, r) => acc + r.amount, 0);
+  assert.ok(Math.abs(sum - b.total.amount) < 0.005);
+});
