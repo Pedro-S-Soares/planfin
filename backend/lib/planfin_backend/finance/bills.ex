@@ -187,6 +187,78 @@ defmodule PlanfinBackend.Finance.Bills do
   end
 
   @doc """
+  Occurrences for the bills screen, where a month is read as the user reads a
+  card: the invoice **due** in `month`. A recurring bill on a card then shows
+  the occurrence that falls in that invoice (the one charged between its
+  closing dates), whatever calendar month its date is in: for a card closing
+  on the 5th and due on the 15th, "Jan" lists the charges of 20/12 to 04/01.
+  Everything else (boletos, one-offs, quotas) stays in its calendar month.
+  Each occurrence carries its own `month`, which is the one every action
+  (pay, skip, undo) must use.
+  """
+  def occurrences_by_invoice(group_id, month, today) do
+    mapped =
+      group_id
+      |> list_bills()
+      |> Enum.map(&{&1, occurrence_month(&1, month)})
+      |> Enum.filter(fn {bill, m} -> exists_in?(bill, m) end)
+
+    payments = payments_for(group_id, mapped |> Enum.map(&elem(&1, 1)) |> Enum.uniq())
+
+    mapped
+    |> Enum.map(fn {bill, m} -> occurrence(bill, m, payments, today) end)
+    |> Enum.sort_by(&{&1.due_date, &1.bill.name}, fn {d1, n1}, {d2, n2} ->
+      case Date.compare(d1, d2) do
+        :eq -> n1 <= n2
+        cmp -> cmp == :lt
+      end
+    end)
+  end
+
+  @doc """
+  The calendar month of the occurrence of `bill` that enters the invoice due in
+  `month` (the month itself for anything that is not a recurring card bill).
+  """
+  def occurrence_month(
+        %RecurringBill{account: %Account{kind: "credit_card"} = card} = bill,
+        month
+      ) do
+    if recurring_card_bill?(bill) do
+      with key when not is_nil(key) <- invoice_due_in(card, month),
+           m when not is_nil(m) <-
+             [Calendar.add_months(key, -1), key]
+             |> Enum.find(fn m ->
+               due = due_date(bill, m)
+
+               Date.compare(due, Invoices.start_date(card, key)) != :lt and
+                 Date.compare(due, Invoices.closing_date(card, key)) == :lt
+             end) do
+        m
+      else
+        _ -> month
+      end
+    else
+      month
+    end
+  end
+
+  def occurrence_month(_bill, month), do: month
+
+  # The invoice key whose due date is in the calendar month.
+  defp invoice_due_in(card, {year, mon} = month) do
+    [Calendar.add_months(month, -1), month, Calendar.add_months(month, 1)]
+    |> Enum.find(fn key ->
+      due = Invoices.due_date(card, key)
+      due.year == year and due.month == mon
+    end)
+  end
+
+  defp recurring_card_bill?(%RecurringBill{once_month: nil, no_due_day: false} = bill),
+    do: card?(bill)
+
+  defp recurring_card_bill?(_), do: false
+
+  @doc """
   Unpaid occurrences of bills paid from `account_kinds` with due date up to
   `horizon`, from the month before `today` on. Used for "money already committed".
   """
@@ -398,6 +470,7 @@ defmodule PlanfinBackend.Finance.Bills do
         opts
       ) do
     month_date = Date.new!(elem(month, 0), elem(month, 1), 1)
+    date = charge_date(bill, month, date)
 
     Repo.transaction(fn ->
       existing = Repo.get_by(BillPayment, bill_id: bill.id, month: month_date)
@@ -429,6 +502,23 @@ defmodule PlanfinBackend.Finance.Bills do
         {:error, reason} -> Repo.rollback(reason)
       end
     end)
+  end
+
+  # A recurring card bill is charged into the invoice that holds its due date:
+  # launching an occurrence before that invoice starts (the January 20th charge
+  # on December 5th) would put it in an earlier invoice, which already has the
+  # December occurrence. The charge waits for the start of its own invoice.
+  defp charge_date(%RecurringBill{} = bill, month, %Date{} = date) do
+    bill = Repo.preload(bill, :account)
+
+    if recurring_card_bill?(bill) do
+      card = bill.account
+      key = Invoices.month_for(card, due_date(bill, month))
+      start = Invoices.start_date(card, key)
+      if Date.compare(date, start) == :lt, do: start, else: date
+    else
+      date
+    end
   end
 
   # A skipped month (payment without entry) can be paid again.

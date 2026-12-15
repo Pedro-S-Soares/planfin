@@ -117,6 +117,10 @@ export function BillsScreen() {
         onNext={() => setMonth((m) => addMonths(m, 1))}
       />
 
+      <Text style={{ fontSize: 12, color: palette.muted, textAlign: "center", marginBottom: 8 }}>
+        No cartão, cada despesa aparece na fatura que vence neste mês.
+      </Text>
+
       <Block padding={16} style={{ marginBottom: 12 }}>
         <View style={{ flexDirection: "row" }}>
           <View style={{ flex: 1 }}>
@@ -162,6 +166,9 @@ export function BillsScreen() {
             if (!bill?.id) return null;
             const billId = bill.id;
             const isCard = bill.account?.kind === "credit_card";
+            // The occurrence's own month: for a card bill it is the calendar month of its date, which
+            // can differ from the month on screen (invoices are read by their due month).
+            const occurrenceMonth = o.month ?? month;
             return (
               <BillRow
                 key={billId}
@@ -171,7 +178,7 @@ export function BillsScreen() {
                 onPay={() =>
                   navigation.navigate("PayBill", {
                     billId,
-                    month,
+                    month: occurrenceMonth,
                     amount: o.amount ?? "0",
                     name: bill.name ?? "",
                     isCard,
@@ -205,14 +212,14 @@ export function BillsScreen() {
                     leftOver: toNumber(o.quotaLeftOver),
                   });
                 }}
-                onSkip={() => navigation.navigate("SkipBill", { billId, month, name: bill.name ?? "", isCard, dueDate: o.dueDate })}
-                onUnskip={() => unskipBill({ variables: { billId, month } })}
+                onSkip={() => navigation.navigate("SkipBill", { billId, month: occurrenceMonth, name: bill.name ?? "", isCard, dueDate: o.dueDate })}
+                onUnskip={() => unskipBill({ variables: { billId, month: occurrenceMonth } })}
                 onUndo={() =>
                   confirm(
                     isCard
                       ? {
                           title: "Tirar da fatura",
-                          message: `A cobrança de ${formatMonth(month)} sai da fatura e o mês fica pulado. Toque em Voltar para cobrar de novo.`,
+                          message: `A cobrança de ${formatMonth(occurrenceMonth)} sai da fatura e o mês fica pulado. Toque em Voltar para cobrar de novo.`,
                           confirmLabel: "Tirar",
                           destructive: true,
                         }
@@ -222,7 +229,7 @@ export function BillsScreen() {
                           confirmLabel: "Desfazer",
                           destructive: true,
                         },
-                    () => unpayBill({ variables: { billId, month } }),
+                    () => unpayBill({ variables: { billId, month: occurrenceMonth } }),
                   )
                 }
               />

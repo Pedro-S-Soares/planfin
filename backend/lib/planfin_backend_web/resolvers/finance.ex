@@ -248,7 +248,10 @@ defmodule PlanfinBackendWeb.Resolvers.Finance do
     charge_card_bills(group.id, args)
 
     with {:ok, month} <- parse_month(month) do
-      {:ok, group.id |> Bills.occurrences(month, today(args)) |> Enum.map(&format_occurrence/1)}
+      {:ok,
+       group.id
+       |> Bills.occurrences_by_invoice(month, today(args))
+       |> Enum.map(&format_occurrence/1)}
     end
   end
 
