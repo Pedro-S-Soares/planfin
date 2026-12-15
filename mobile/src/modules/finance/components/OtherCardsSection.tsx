@@ -6,6 +6,8 @@ import type { AppStackParamList } from "../../../../App";
 import { Icon } from "../../../components/ui/Icon";
 import { Text } from "../../../components/ui/Text";
 import { useCurrency } from "../../../context/CurrencyContext";
+import { useInvoiceQuery } from "../../../graphql/__generated__/hooks";
+import { toISODate } from "../../../lib/date";
 import { palette } from "../../../theme";
 import { formatMoney, formatShortDate, toNumber } from "../format";
 import { QuickPayLine } from "../quick-pay/QuickPayLine";
@@ -43,6 +45,65 @@ function InvoiceMath({ line }: { line: PayableLine }) {
     >
       {parts.join(" ")}
     </Text>
+  );
+}
+
+/** Purchases, installments and refunds that make up the invoice, loaded when the line is opened. */
+function InvoiceEntries({ cardId, month }: { cardId: string; month: string }) {
+  const { currency } = useCurrency();
+  const { data, loading } = useInvoiceQuery({
+    variables: { cardId, month, today: toISODate(new Date()) },
+    fetchPolicy: "cache-and-network",
+  });
+  const entries = (data?.invoice?.entries ?? []).filter((e) => e !== null);
+  if (loading && !data) return <Text style={{ fontSize: 11, color: palette.muted, paddingLeft: 18 }}>Carregando…</Text>;
+  if (entries.length === 0) return <Text style={{ fontSize: 11, color: palette.muted, paddingLeft: 18 }}>Nenhuma compra nesta fatura ainda.</Text>;
+  return (
+    <View style={{ paddingLeft: 18, marginTop: 2 }}>
+      {[...entries].reverse().map((e) => (
+        <View key={e.id} style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, paddingVertical: 1 }}>
+          <Text style={{ flex: 1, fontSize: 11, color: palette.muted }}>
+            {formatShortDate(e.date)} · {e.note || "Compra"}
+            {e.installmentCount ? ` (${e.installmentNumber}/${e.installmentCount})` : ""}
+          </Text>
+          <Text style={{ fontSize: 11, color: palette.muted }}>
+            {e.type === "income" ? "− " : ""}
+            {formatMoney(e.amount, currency.symbol)}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** A pending invoice line that opens into the purchases that make its total. */
+function InvoiceLine({ line, paySection }: { line: PayableLine; paySection: string }) {
+  const [isOpen, setIsOpen] = useState(false);
+  return (
+    <View>
+      <QuickPayLine
+        line={line}
+        dateLabel="vence"
+        section={paySection}
+        detail={
+          <View>
+            <InvoiceMath line={line} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${isOpen ? "Esconder" : "Ver"} as compras da fatura ${line.cardName}`}
+              onPress={() => setIsOpen((v) => !v)}
+              hitSlop={6}
+              style={{ paddingLeft: 10, paddingVertical: 2 }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: "700", color: palette.accent }}>
+                {isOpen ? "esconder compras" : "ver compras e parcelas"}
+              </Text>
+            </Pressable>
+            {isOpen && line.cardId && line.invoiceMonth ? <InvoiceEntries cardId={line.cardId} month={line.invoiceMonth} /> : null}
+          </View>
+        }
+      />
+    </View>
   );
 }
 
@@ -84,13 +145,7 @@ export function OtherCardsSection({ invoices, paid, paySection }: OtherCardsSect
       {open ? (
         <View>
           {invoices.map((line, idx) => (
-            <QuickPayLine
-              key={`${line.cardId}-${line.invoiceMonth}-${idx}`}
-              line={line}
-              dateLabel="vence"
-              section={paySection}
-              detail={<InvoiceMath line={line} />}
-            />
+            <InvoiceLine key={`${line.cardId}-${line.invoiceMonth}-${idx}`} line={line} paySection={paySection} />
           ))}
           {paid.map((line, idx) => (
             <Pressable
